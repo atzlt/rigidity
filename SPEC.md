@@ -128,7 +128,10 @@ class Session<S extends GameState = GameState> {
 - History stores prior state objects. Each dispatch works on a fresh clone, so
   stored states are never mutated afterward.
 - `undo`/`reset` return transitions of the same shape. `reset` returns a fresh
-  clone of the initial state and clears history by default.
+  clone of the initial state and clears history by default. With
+  `clearHistoryOnReset: false` the pre-reset state is recorded first, so the
+  next `undo` reverses the reset and subsequent undos continue back through
+  earlier history.
 
 ## Pixi runtime
 
@@ -184,9 +187,13 @@ interface EntityViewFactory<S> {
 - Entity z-index is `pos.y * 1000 + zBias` in a sortable container. Layers and
   overlays set explicit z-indices.
 - Per-transition lifecycle: create added views; update surviving views to
-  after-state props while moved containers stay at before positions; update
-  overlays and layers; play the animator; finalize by destroying removed views
-  and snapping transforms.
+  after-state props while moved containers stay at before positions; if a
+  surviving entity's `type` changed, replace its view from the new type's
+  definition; update overlays and layers; play the animator; finalize by
+  destroying removed views and snapping transforms.
+- Rules may add or remove entities, but games that keep entities for the whole
+  level can hide them through their views (`visible`, `alpha`, or
+  `texture: undefined`) instead of deleting them.
 
 ### Overlays, layers, animator, input
 
@@ -199,8 +206,9 @@ destroy?() } }` for traces, board-attached decorations, etc.
   The default animator is exported for delegation.
 - Input: default arrows/WASD → `"up" | "down" | "left" | "right"`, `z` undo,
   `r` reset, `q` quit. Keymap remappable; keyboard can be disabled for
-  host-driven input. Editable targets and key repeat are ignored. Input is
-  locked during animations and once solved.
+  host-driven input, and `keyboardTarget` scopes listeners (default window).
+  Editable targets and key repeat are ignored. Input is locked during
+  animations and once solved.
 
 ### Hooks
 
@@ -221,19 +229,24 @@ interface GameHooks<S extends GameState = GameState> {
 
 - `start`: after mount, before input is enabled.
 - `transition`: after each applied, animated step/undo/reset.
-- `solved`: after the transition (and animation) that made the level solved.
+- `solved`: after the transition and `transition` hook of the step that made
+  the level solved.
 - `quit`: immediately when quit is requested, before teardown; cancels
   in-flight animation. Used for host navigation.
 - `closed`: after input detach, view destruction, and cleanup.
-- Hooks may be async and are awaited in order. They live on runtime/workbench
-  options, not in core `Session`.
+- Hooks may be synchronous or async (return a Promise) and are awaited in
+  order. Each hook's error is logged in isolation, so a failing `transition`
+  hook does not skip `solved`, and teardown still runs. `unmount()` requested
+  while a `quit` hook is pending waits for `quit` to finish before `closed`.
+  They live on runtime/workbench options, not in core `Session`.
 
 ### Entry points
 
 ```ts
-play<L, S extends GameState>(rules: Rules<L, S>, level: L, options?: GameOptions<S>): Promise<GameHandle<S>>;
+play<L, S extends GameState>(rules: Rules<L, S>, level: L, options?: PlayOptions<S>): Promise<GameHandle<S>>;
+play<S extends GameState>(session: Session<S>, options?: PlayOptions<S>): Promise<GameHandle<S>>;
 
-new GameRuntime<S>({ session, stage, presentation, viewport, hooks, keyboard });
+new GameRuntime<S>({ session, stage, presentation, viewport, hooks, keyboard, keyboardTarget });
 // mount(), unmount(), setViewport(rect), quit(), dispatch(action), undo(), reset()
 // viewOf(entityId), state, status, inputEnabled, currentViewport
 ```
@@ -241,10 +254,16 @@ new GameRuntime<S>({ session, stage, presentation, viewport, hooks, keyboard });
 - `viewport` is required on `GameRuntime`; hosts set it to the part of the stage
   reserved for the board and call `setViewport(rect)` on resize. `play()` defaults it to
   the application screen.
-- `play()` also accepts a pre-built `session` (used by the workbench to surface
-  `setup` errors before mounting), `container`, `resizeTo`, and `onClosed`.
+- `play()` also has a pre-built-session overload (used by the workbench to surface
+  `setup` errors before mounting) and accepts `container`, `resizeTo`, and `onClosed`.
+  With an explicit `viewport`, resize tracking is left to the host; otherwise `play()`
+  follows window resizes and observes element `resizeTo` targets with `ResizeObserver`.
+  The full-window wrapper also accepts `sessionOptions` for the rules/level overload.
 - Theme includes `backgroundAlpha`; sprite `size` defaults to `0.9`; anchors default to
   `[0.5, 0.5]`. Custom view factories may provide `zBias(entity, state)`.
+- `GameEvent` payload fields are `unknown`, so consumers narrow event data before use;
+  finite states (`SessionStatus`, `TransitionKind`, fallback mode) are string literal
+  unions rather than runtime `enum`s.
 
 ## Workbench editor (`rigidity/editor`)
 
@@ -263,11 +282,15 @@ mountWorkbench<L, S extends GameState>({
 ```
 
 - CodeMirror 6 full-screen editor (line numbers, history, selection,
-  indentation, wrapping) with a Play button and `Ctrl-/` (`Mod-/`).
+  indentation, wrapping) with a Play button and `Mod-/` (shown as `Ctrl-/` or
+  `⌘/` by platform).
 - Run parses text through `format.parse`, creates a session (`rules.setup`),
-  and mounts `GameRuntime`. Parse and setup errors appear in a status bar,
-  never `alert`. Quitting returns to the editor with the text intact.
+  and mounts gameplay via `play(session, ...)`. Parse and setup errors appear
+  in a status bar, never `alert`. Quitting (`q` or **Back to editor**) returns
+  to the editor with the text intact; status shows `Solved.` on completion.
 - Draft persistence is optional and tolerates unavailable storage.
+- Handle: `element`, `editor`, `getText()`, `setText()`, `run()`, `destroy()`,
+  `focus()`.
 
 ## Examples
 

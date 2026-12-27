@@ -19,7 +19,7 @@ Node 20.19+ or 22.12+; jsdom 31, used only for tests, needs the newer range).
 ```bash
 npm install
 npm run dev          # demo at http://localhost:5173; workbench at /#editor
-npm run test         # Vitest (42 tests)
+npm run test         # Vitest
 npm run check        # typecheck, oxlint, Prettier check, tests, production build
 npm run pack         # build + zip dist/ into rigidity-demo.zip with index.html at root
 ```
@@ -112,12 +112,13 @@ Headless apart from Pixi's `Point` type; no DOM, rendering, or GSAP.
 - **`Rules<L, S>`** has `setup(level)`, `step(draft, action)`, `isSolved(state)`, and an
   optional custom `clone`. `step` mutates the draft and returns `null` for a rejected
   action, `[]` for an accepted action, or semantic `GameEvent` objects (plain tagged
-  objects, e.g. `{ type: "button", id }`). `Rules` receives parsed level data, never text.
+  objects with `unknown` payload fields, e.g. `{ type: "button", id }`). `Rules` receives
+  parsed level data, never text.
 - **`Session<S>`** (`createSession(rules, level, options?)`):
   - `dispatch(action)` clones the current state, runs `step` on the draft, discards the
     draft on `null`, records history, recomputes status, and returns a
     `Transition<S> | null`. Once solved, dispatch returns `null`.
-  - `undo()` / `reset()` return transitions too. History is capped (`maxHistory`, default 500) and reset clears it unless `clearHistoryOnReset: false`.
+  - `undo()` / `reset()` return transitions too. History is capped (`maxHistory`, default 500). By default `reset` clears history; with `clearHistoryOnReset: false`, reset records the pre-reset state so the next undo reverses the reset, then continues through older history.
   - Status is only `"unsolved" | "solved"`.
 - **`Transition<S>`** is `{ kind: "step" | "undo" | "reset", action?, before, after,
 events, diff }`. `diff` has `added`, `removed`, `moved` (`{ before, after }`), and
@@ -186,7 +187,10 @@ positions; removed views remain pending) → update overlays and layers with
 `(afterState, transition)` → run the animator → finalize (destroy removed views, snap all
 surviving views to after-state positions and props) → `hooks.transition` → `hooks.solved`
 if this step solved the level. Input is locked while a transition is animating or after
-solving.
+solving. If an entity keeps its id but changes `type`, the runtime destroys its old view
+and creates one from the new type's definition. Rules that never delete entities can keep
+inactive ones in state and hide them through their views (`visible`, `alpha`, or
+`texture: undefined`).
 
 **Animator**: the default diff animator (`createDefaultAnimator`) tweens `diff.moved`
 containers with GSAP, fades in `diff.added`, and fades out `diff.removed` using
@@ -197,19 +201,23 @@ pending `play`. Undo and reset arrive as ordinary transitions (`kind: "undo" | "
 so a custom animator can delegate them to `createDefaultAnimator`. Semantic `events` are
 available on the transition for effects the diff cannot express.
 
-**Hooks** (all optional, may be async, awaited serially):
+**Hooks** (all optional; each may be synchronous or return a Promise):
 
 | Hook         | When                                                                                  |
 | ------------ | ------------------------------------------------------------------------------------- |
 | `start`      | After mount, before input is enabled                                                  |
 | `transition` | After each step/undo/reset has been applied and animated                              |
-| `solved`     | After the step transition that solved the level finished animating (fires once)       |
+| `solved`     | After the transition and `transition` hook of the step that solved it (fires once)    |
 | `quit`       | Immediately on a quit request, before teardown; animator is cancelled first           |
 | `closed`     | After input is detached, views are destroyed, and cleanup is done (also on `unmount`) |
 
-Hook errors are logged and do not leave the runtime stuck. `runtime.quit()` and
-`runtime.unmount()` are idempotent and safe to call from hooks; teardown during an
-in-flight animation suppresses the remaining transition hooks.
+Hooks run one at a time, in the order above; an async hook is awaited before the next
+stage (and in the case of `start`, before input is enabled). Each hook error is logged
+independently, so a failing `transition` hook does not prevent `solved` from running.
+`runtime.quit()` and `runtime.unmount()` are idempotent; an `unmount()` requested while a
+`quit` hook is pending waits for it, so `closed` still runs after `quit` finishes.
+Teardown during an in-flight animation cancels the animation and suppresses the remaining
+transition hooks.
 
 **Entry points**:
 
@@ -223,35 +231,43 @@ const runtime = new GameRuntime({
   viewport: { x: 0, y: 0, width: 640, height: 480 }, // e.g. left side of the screen
   hooks: {
     transition(t, ctx) {
-      statsPanel.textContent = `Moves: ${ctx.session.historyLength}`;
+      /* e.g. update a host stats panel or play effects from t.events */
     },
     solved(t, ctx) {
-      /* show overlay, navigate */
+      /* show overlay, navigate when a level is finished */
     },
     quit(ctx) {
       /* navigate away immediately */
     },
   },
-  keyboard: true,
+  keyboard: true, // optional keyboardTarget to scope listeners (default window)
 });
 await runtime.mount();
 window.addEventListener("resize", () => runtime.setViewport(nextRect));
 runtime.dispatch("right"); // or runtime.undo(), runtime.reset(), runtime.quit()
 ```
 
+Hooks are optional async-capable callbacks: write them as ordinary functions if they do
+synchronous work, or as `async` functions / functions returning a Promise if they need to
+await navigation, animations, or persistence. The runtime awaits each hook before moving
+on (and before re-enabling input after `start`).
+
 `runtime.viewOf(entityId)` returns a live `EntityView` for advanced host effects.
-`play(rules, level, options)` is the full-window convenience wrapper: it creates the
-session (or accepts a pre-built `session`), owns a Pixi `Application` appended to
+`play(rules, level, options)` creates a session and mounts the full-window wrapper;
+`play(session, options)` accepts a pre-built session (the workbench uses this so `setup`
+errors surface before mounting). It owns a Pixi `Application` appended to
 `options.container` (default `document.body`) and sized to `options.resizeTo` (default
-`window`), mounts a runtime over the whole screen, tracks window resizes unless an
-explicit `viewport` is given, and returns `{ app, session, runtime, destroy }`.
-`destroy()` tears down the runtime and app.
+`window`), mounts a runtime over the whole screen, tracks window and element-target
+resizes (via `ResizeObserver` for element targets) unless an explicit `viewport` is
+given, and returns `{ app, session, runtime, destroy }`. `destroy()` tears down the
+runtime and app.
 
 Default keys: arrows/WASD → `up`/`down`/`left`/`right`; `z` undo; `r` reset; `q` quit.
 Keymap overrides merge over the defaults for actions; `undo`/`reset`/`quit` replace their
 key lists. Key repeat, modifier chords, and editable targets are ignored. `keyboard:
-false` disables the runtime's window listener so a host can drive `dispatch`/`undo`/
-`reset` itself.
+false` disables the listener so a host can drive `dispatch`/`undo`/`reset` itself;
+`keyboardTarget` scopes the keyboard listener to a specific element or event target
+(default `window`).
 
 ## Level workbench (`rigidity/editor`)
 
@@ -274,16 +290,15 @@ const workbench = mountWorkbench({
 
 - Full-screen CodeMirror 6 editor (line numbers, history, selection, indentation, bracket
   matching, autocompletion, line wrapping via `basicSetup`), a **Play** button, and
-  **Ctrl-/** (`Mod-/`).
+  **Ctrl-/** (`Mod-/`; shown as **⌘/** on macOS).
 - Running parses with `format.parse`, builds a session with `createSession` (so `setup`
-  errors are caught too), and mounts `play()` inside the workbench. Parse and setup
-  errors appear in the status bar; the editor stays open and nothing uses `alert`.
-- Status shows move count from transitions and `Solved in N moves.` on completion. Quit
-  (`q` or the **Back to editor** button) cancels gameplay and returns to the editor with
-  the text intact.
+  errors are caught too), and mounts `play(session, ...)` inside the workbench. Parse and
+  setup errors appear in the status bar; the editor stays open and nothing uses `alert`.
+- The status bar shows `Solved.` when the level is solved; quitting (`q` or the **Back to
+  editor** button) cancels gameplay and returns to the editor with the text intact.
 - Drafts are stored as raw text under `storageKey`; unavailable storage is ignored.
 - The handle exposes `element`, `editor` (`EditorView`), `getText()`, `setText()`,
-  `run()`, `stop()`, `destroy()`, and `focus()`.
+  `run()`, `destroy()`, and `focus()`.
 - `rigidity/editor` is a separate entry. Import it dynamically so gameplay bundles never
   include CodeMirror; the demo does `await import("../../src/editor")` only for `#editor`.
 
