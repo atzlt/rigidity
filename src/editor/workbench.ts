@@ -2,14 +2,7 @@ import { indentWithTab } from "@codemirror/commands";
 import { EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
-import {
-  createSession,
-  type GameState,
-  type LevelFormat,
-  type Rules,
-  type Session,
-  type SessionOptions,
-} from "../core";
+import { createSession, type GameState, type LevelFormat, type Rules, type Session } from "../core";
 import { play, type GameHandle, type GameHooks, type Presentation } from "../pixi";
 
 export interface WorkbenchOptions<L, S extends GameState = GameState> {
@@ -19,7 +12,6 @@ export interface WorkbenchOptions<L, S extends GameState = GameState> {
   initialText: string;
   presentation?: Presentation<S>;
   hooks?: GameHooks<S>;
-  sessionOptions?: SessionOptions;
   /** Extra CodeMirror language extension (syntax highlighting, etc.). */
   language?: Extension;
   /** Extra CodeMirror extensions appended after the built-ins. */
@@ -155,7 +147,7 @@ export function mountWorkbench<L, S extends GameState = GameState>(
   const shortcut = shortcutLabel(win);
   const readyMessage = `Ready — ${shortcut} to play`;
 
-  const { rules, format, presentation, hooks, sessionOptions, storageKey } = options;
+  const { rules, format, presentation, hooks, storageKey } = options;
   const readDraft = (): string | null => {
     if (!storageKey || !win) return null;
     try {
@@ -320,7 +312,7 @@ export function mountWorkbench<L, S extends GameState = GameState>(
       let session: Session<S>;
       try {
         level = format.parse(text);
-        session = createSession(rules, level, sessionOptions);
+        session = createSession(rules, level);
       } catch (error) {
         setStatus(errorMessage(error), "error");
         return;

@@ -1,5 +1,5 @@
 import { Application } from "pixi.js";
-import { createSession, Session, type GameState, type Rules, type SessionOptions } from "../core";
+import { createSession, Session, type GameState, type Rules } from "../core";
 import { GameRuntime, type GameRuntimeOptions, type Rect } from "./runtime";
 import { resolveTheme } from "./theme";
 import type { Presentation } from "./view";
@@ -8,7 +8,6 @@ export interface PlayOptions<S extends GameState = GameState> extends Omit<
   GameRuntimeOptions<S>,
   "session" | "stage" | "viewport"
 > {
-  sessionOptions?: SessionOptions;
   /** Element the canvas is appended to. Defaults to `document.body`. */
   container?: HTMLElement;
   /** Resize target for the app. Defaults to `window`; use `null` for a fixed size. */
@@ -63,7 +62,7 @@ export async function play<S extends GameState>(
     options = (levelOrOptions as PlayOptions<S> | undefined) ?? {};
   } else {
     options = maybeOptions ?? {};
-    session = createSession(rulesOrSession, levelOrOptions, options.sessionOptions);
+    session = createSession(rulesOrSession, levelOrOptions);
   }
 
   const presentation: Presentation<S> = options.presentation ?? {};

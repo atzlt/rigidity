@@ -357,38 +357,34 @@ export class GameRuntime<S extends GameState = GameState> {
   }
 
   private reconcile(transition: Transition<S>): void {
-    const { before, after, diff } = transition;
+    const { before, after } = transition;
 
+    const afterIds = new Set(after.entities.map((entity) => entity.id));
     this.pendingRemoval.clear();
-    for (const entity of diff.removed) this.pendingRemoval.add(entity.id);
+    for (const id of this.viewMap.keys()) {
+      if (!afterIds.has(id)) this.pendingRemoval.add(id);
+    }
 
-    // Surviving views take their after-state props, but moved containers stay
-    // at their before positions until the animator moves them.
-    const movedIds = new Set(diff.moved.map(({ after: entity }) => entity.id));
+    // Surviving views take their after-state props, but keep their before
+    // positions. Movement happens only for rule-emitted deltas; finalize snaps
+    // any surviving view that no delta positioned.
     const previousById = new Map(before.entities.map((entity) => [entity.id, entity]));
 
     for (const entity of after.entities) {
       const previous = previousById.get(entity.id);
-      if (!previous) continue;
       const view = this.viewMap.get(entity.id);
-      if (!view || this.pendingRemoval.has(entity.id)) continue;
-      if (previous.type !== entity.type) {
+      if (!view) {
+        this.addView(entity, after, transition);
+        continue;
+      }
+      if (previous && previous.type !== entity.type) {
         // Same id, different entity kind: replace the view definition.
         this.destroyView(view);
         this.viewMap.delete(entity.id);
         this.addView(entity, after, transition);
         continue;
       }
-      this.updateView(view, entity, after, transition, movedIds.has(entity.id));
-    }
-
-    for (const entity of diff.added) {
-      const view = this.viewMap.get(entity.id);
-      if (view) {
-        this.updateView(view, entity, after, transition, false);
-      } else {
-        this.addView(entity, after, transition);
-      }
+      this.updateView(view, entity, after, transition, previous !== undefined);
     }
 
     for (const entry of this.overlays) entry.handle.update(after, transition);

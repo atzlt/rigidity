@@ -8,6 +8,7 @@ import {
   defineRules,
   entityById,
   isDirection,
+  isMoveDelta,
   isWalkable,
   removeEntity,
   stepPos,
@@ -53,7 +54,7 @@ const testRules = defineRules<TestLevel, TestState>({
       const target = stepPos(player.pos, action);
       if (!isWalkable(draft.map, target)) return null;
       player.pos = target;
-      return [];
+      return [{ type: "move", id: player.id, to: target }];
     }
     switch (action) {
       case "charge": {
@@ -66,13 +67,13 @@ const testRules = defineRules<TestLevel, TestState>({
           pos: new Point(0, 0),
           charge: 0,
         });
-        return [{ type: "spawned", id: token.id }];
+        return [{ type: "spawn", id: token.id }];
       }
       case "despawn": {
         const token = draft.entities.find((entity) => entity.type === "token");
         if (!token) return null;
         removeEntity(draft, token.id);
-        return [{ type: "despawned", id: token.id }];
+        return [{ type: "despawn", id: token.id }];
       }
       case "solve": {
         draft.solved = true;
@@ -81,6 +82,10 @@ const testRules = defineRules<TestLevel, TestState>({
       case "retype": {
         player.type = "token";
         return [];
+      }
+      case "blink": {
+        player.pos = new Point(2, 2);
+        return [{ type: "blink", id: player.id }];
       }
       default:
         return null;
@@ -280,9 +285,8 @@ describe("GameRuntime", () => {
     input.remove();
 
     // Accepted action with entity field update; sprite tint reflects state.
-    expect(runtime.dispatch("charge")?.events).toEqual([{ type: "charged", id: 1 }]);
+    expect(runtime.dispatch("charge")?.deltas).toEqual([{ type: "charged", id: 1 }]);
     await flush();
-    expect(seenTransitions.at(-1)?.diff.updated.map((e) => e.id)).toEqual([1]);
     expect((runtime.viewOf(1)!.container.children[0] as Sprite).tint).toBe(0xff0000);
 
     // Solving fires `solved` once and locks further dispatch and keyboard input.
@@ -380,25 +384,18 @@ describe("GameRuntime", () => {
           const record: Record<string, unknown> = {
             kind: transition.kind,
             action: transition.action ?? null,
-            updated: transition.diff.updated.map((entity) => entity.id),
+            deltas: transition.deltas.map((delta) => delta.type),
           };
-          for (const { after } of transition.diff.moved) {
-            const view = ctx.views.get(after.id);
-            record[`moved:${after.id}`] = view
+          for (const delta of transition.deltas) {
+            const id = typeof delta.id === "number" ? delta.id : null;
+            if (id === null) continue;
+            const view = ctx.views.get(id);
+            const position = view
               ? { x: view.container.position.x, y: view.container.position.y }
               : null;
-          }
-          for (const entity of transition.diff.added) {
-            const view = ctx.views.get(entity.id);
-            record[`added:${entity.id}`] = view
-              ? { x: view.container.position.x, y: view.container.position.y }
-              : null;
-          }
-          for (const entity of transition.diff.removed) {
-            const view = ctx.views.get(entity.id);
-            record[`removed:${entity.id}`] = view
-              ? { x: view.container.position.x, y: view.container.position.y }
-              : null;
+            if (isMoveDelta(delta)) record[`moved:${id}`] = position;
+            if (delta.type === "spawn") record[`spawned:${id}`] = position;
+            if (delta.type === "despawn") record[`despawned:${id}`] = position;
           }
           observed.push(record);
         },
@@ -422,7 +419,7 @@ describe("GameRuntime", () => {
     // Field update reaches the sprite view.
     runtime.dispatch("charge");
     await flush();
-    expect(observed[0].updated).toEqual([1]);
+    expect(observed[0].deltas).toEqual(["charged"]);
     expect((runtime.viewOf(1)!.container.children[0] as Sprite).tint).toBe(0xff0000);
 
     // Moved view stays at its before position while the animator runs.
@@ -440,7 +437,8 @@ describe("GameRuntime", () => {
     // Added view exists before the animator and is positioned at its cell.
     runtime.dispatch("spawn");
     const token = session.state.entities.find((entity) => entity.type === "token")!;
-    expect(observed[2][`added:${token.id}`]).toEqual({ x: 0, y: 0 });
+    expect(observed[2].deltas).toEqual(["spawn"]);
+    expect(observed[2][`spawned:${token.id}`]).toEqual({ x: 0, y: 0 });
     expect(factoryLog).toEqual([`create:${token.id}`, `update:${token.id}:step`]);
     await flush();
     expect(runtime.viewOf(token.id)).toBeDefined();
@@ -453,7 +451,8 @@ describe("GameRuntime", () => {
 
     // Removed view survives until the animator finishes, then is destroyed.
     runtime.dispatch("despawn");
-    expect(observed[3][`removed:${token.id}`]).toEqual({ x: 0, y: 0 });
+    expect(observed[3].deltas).toEqual(["despawn"]);
+    expect(observed[3][`despawned:${token.id}`]).toEqual({ x: 0, y: 0 });
     expect(runtime.viewOf(token.id)).toBeDefined();
     await flush();
     expect(runtime.viewOf(token.id)).toBeUndefined();
@@ -552,6 +551,30 @@ describe("GameRuntime", () => {
     });
 
     await runtime.unmount();
+  });
+
+  it("uses rule-emitted deltas rather than end-state position differences", async () => {
+    const seen: { action?: string; deltas: string[]; x: number; y: number }[] = [];
+    const presentation: Presentation<TestState> = {
+      animator: (ctx) => ({
+        play: async (transition) => {
+          const view = ctx.views.get(1)!;
+          seen.push({
+            action: transition.action,
+            deltas: transition.deltas.map((delta) => delta.type),
+            x: view.container.position.x,
+            y: view.container.position.y,
+          });
+        },
+      }),
+    };
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+
+    runtime.dispatch("blink");
+    expect(seen[0]).toEqual({ action: "blink", deltas: ["blink"], x: 10, y: 10 });
+    await flush();
+    expect(runtime.viewOf(1)!.container.position).toMatchObject({ x: 20, y: 20 });
   });
 
   it("tweens moves and fades spawns/removals with the default animator", async () => {
