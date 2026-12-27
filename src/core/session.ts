@@ -1,6 +1,5 @@
 import { cloneDeep } from "lodash";
-import { diffEntities, type EntityDiff } from "./diff";
-import type { GameEvent, GameState, Rules } from "./rules";
+import type { Delta, GameState, Rules } from "./rules";
 
 export type SessionStatus = "unsolved" | "solved";
 export type TransitionKind = "step" | "undo" | "reset";
@@ -10,29 +9,29 @@ export interface Transition<S extends GameState = GameState> {
   action?: string;
   before: S;
   after: S;
-  events: GameEvent[];
-  diff: EntityDiff;
-}
-
-export interface SessionOptions {
-  /** Keep undo history. Defaults to true. */
-  history?: boolean;
-  /** Maximum number of stored undo states. Defaults to 500. */
-  maxHistory?: number;
-  /** Clear undo history when reset() is called. Defaults to true. */
-  clearHistoryOnReset?: boolean;
+  deltas: Delta[];
 }
 
 function defaultClone<S>(state: S): S {
   return cloneDeep(state);
 }
 
+function moveDeltas<S extends GameState>(before: S, after: S): Delta[] {
+  const previousById = new Map(before.entities.map((entity) => [entity.id, entity]));
+  const deltas: Delta[] = [];
+  for (const entity of after.entities) {
+    const previous = previousById.get(entity.id);
+    if (!previous) continue;
+    if (previous.pos.x !== entity.pos.x || previous.pos.y !== entity.pos.y) {
+      deltas.push({ type: "move", id: entity.id, to: entity.pos });
+    }
+  }
+  return deltas;
+}
+
 export class Session<S extends GameState = GameState> {
   private readonly rules: Rules<unknown, S>;
   private readonly cloneState: (state: S) => S;
-  private readonly historyEnabled: boolean;
-  private readonly maxHistory: number;
-  private readonly clearHistoryOnReset: boolean;
   private readonly past: S[] = [];
   private current: S;
   private solved: boolean;
@@ -40,14 +39,9 @@ export class Session<S extends GameState = GameState> {
   readonly initial: S;
 
   /** Prefer `createSession(rules, level)` for type-checked level input. */
-  constructor(rules: Rules<unknown, S>, level: unknown, options: SessionOptions = {}) {
+  constructor(rules: Rules<unknown, S>, level: unknown) {
     this.rules = rules;
     this.cloneState = rules.clone ?? defaultClone;
-    this.historyEnabled = options.history ?? true;
-    const maxHistory = options.maxHistory ?? 500;
-    this.maxHistory = Number.isFinite(maxHistory) ? Math.max(0, Math.floor(maxHistory)) : 500;
-    this.clearHistoryOnReset = options.clearHistoryOnReset ?? true;
-
     this.initial = rules.setup(level);
     this.current = this.cloneState(this.initial);
     this.solved = rules.isSolved(this.current);
@@ -69,21 +63,15 @@ export class Session<S extends GameState = GameState> {
     return this.past.length;
   }
 
-  private record(state: S): void {
-    if (!this.historyEnabled || this.maxHistory === 0) return;
-    this.past.push(state);
-    while (this.past.length > this.maxHistory) this.past.shift();
-  }
-
   dispatch(action: string): Transition<S> | null {
     if (this.solved) return null;
 
     const before = this.current;
     const draft = this.cloneState(before);
-    const events = this.rules.step(draft, action);
-    if (events === null) return null;
+    const deltas = this.rules.step(draft, action);
+    if (deltas === null) return null;
 
-    this.record(before);
+    this.past.push(before);
     this.current = draft;
     this.solved = this.rules.isSolved(draft);
 
@@ -92,8 +80,7 @@ export class Session<S extends GameState = GameState> {
       action,
       before,
       after: draft,
-      events,
-      diff: diffEntities(before.entities, draft.entities),
+      deltas,
     };
   }
 
@@ -109,21 +96,16 @@ export class Session<S extends GameState = GameState> {
       kind: "undo",
       before,
       after: previous,
-      events: [],
-      diff: diffEntities(before.entities, previous.entities),
+      deltas: moveDeltas(before, previous),
     };
   }
 
   reset(): Transition<S> | null {
     const before = this.current;
     const after = this.cloneState(this.initial);
-    if (this.clearHistoryOnReset) {
-      this.past.length = 0;
-    } else {
-      // Keep the pre-reset state so the next undo reverses the reset itself.
-      this.record(before);
-    }
 
+    // Reset is part of history: the next undo reverses the reset itself.
+    this.past.push(before);
     this.current = after;
     this.solved = this.rules.isSolved(after);
 
@@ -131,16 +113,11 @@ export class Session<S extends GameState = GameState> {
       kind: "reset",
       before,
       after,
-      events: [],
-      diff: diffEntities(before.entities, after.entities),
+      deltas: moveDeltas(before, after),
     };
   }
 }
 
-export function createSession<L, S extends GameState>(
-  rules: Rules<L, S>,
-  level: L,
-  options?: SessionOptions,
-): Session<S> {
-  return new Session<S>(rules, level, options);
+export function createSession<L, S extends GameState>(rules: Rules<L, S>, level: L): Session<S> {
+  return new Session<S>(rules, level);
 }

@@ -16,17 +16,41 @@ export interface GameState {
   entities: Entity[];
 }
 
-export type GameEvent = { type: string; [key: string]: unknown };
+/**
+ * An ordered, rule-emitted delta. Deltas describe what an action did rather
+ * than what can be inferred by comparing the before and after states.
+ */
+export interface Delta {
+  type: string;
+  [key: string]: unknown;
+}
+
+/** Conventional delta for moving an entity to a cell; used by the default animator. */
+export interface MoveDelta extends Delta {
+  type: "move";
+  id: number;
+  to: Point;
+}
+
+export function isMoveDelta(delta: Delta): delta is MoveDelta {
+  const to = delta.to as { x?: unknown; y?: unknown } | undefined;
+  return (
+    delta.type === "move" &&
+    typeof delta.id === "number" &&
+    typeof to?.x === "number" &&
+    typeof to?.y === "number"
+  );
+}
 
 export interface Rules<L, S extends GameState = GameState> {
   /** Builds the initial state from parsed level data. */
   setup(level: L): S;
   /**
    * Applies one action to a mutable draft of the state.
-   * Returns `null` when the action is rejected, otherwise the list of
-   * semantic events produced (possibly empty).
+   * Returns `null` when the action is rejected, otherwise the ordered deltas
+   * produced by the action (possibly empty).
    */
-  step(draft: S, action: string): GameEvent[] | null;
+  step(draft: S, action: string): Delta[] | null;
   isSolved(state: S): boolean;
   /** Snapshot function; defaults to lodash `cloneDeep`. */
   clone?(state: S): S;

@@ -1,4 +1,4 @@
-import type { Entity, GameState } from "../../src/core";
+import type { Delta, Entity, GameState } from "../../src/core";
 import {
   addEntity,
   defineRules,
@@ -52,15 +52,17 @@ export const pushRules = defineRules<PushLevel, PushState>({
 
     const boxes = entitiesOfType(draft, "box");
     const box = boxes.find((entity) => samePos(entity.pos, target));
+    const deltas: Delta[] = [{ type: "move", id: player.id, to: target }];
     if (box) {
       const beyond = stepPos(target, action);
       if (!isWalkable(draft.map, beyond)) return null;
       if (boxes.some((entity) => samePos(entity.pos, beyond))) return null;
       box.pos = beyond;
+      deltas.push({ type: "move", id: box.id, to: beyond });
     }
 
     player.pos = target;
-    return [];
+    return deltas;
   },
 
   isSolved(state) {

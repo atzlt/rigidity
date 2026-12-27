@@ -1,3 +1,4 @@
+import { Point } from "pixi.js";
 import { describe, expect, it } from "vitest";
 import { createSession, entitiesOfType, entityById, samePos } from "../src/core";
 import {
@@ -86,7 +87,9 @@ describe("minimal push rules", () => {
     const player = entityById(state, state.playerId)!;
     const start = player.pos.clone();
 
-    expect(pushRules.step(state, "left")).toEqual([]);
+    expect(pushRules.step(state, "left")).toEqual([
+      { type: "move", id: player.id, to: new Point(1, 1) },
+    ]);
     expect(player.pos).toMatchObject({ x: 1, y: 1 });
     expect(player.pos).not.toBe(start);
 
@@ -100,7 +103,10 @@ describe("minimal push rules", () => {
     const player = entityById(state, state.playerId)!;
     const boxes = entitiesOfType(state, "box");
 
-    expect(pushRules.step(state, "right")).toEqual([]);
+    expect(pushRules.step(state, "right")).toEqual([
+      { type: "move", id: player.id, to: new Point(3, 1) },
+      { type: "move", id: boxes[0].id, to: new Point(4, 1) },
+    ]);
     expect(player.pos).toMatchObject({ x: 3, y: 1 });
     expect(boxes[0].pos).toMatchObject({ x: 4, y: 1 });
 
@@ -124,7 +130,7 @@ describe("minimal push rules", () => {
     const state = setup();
     expect(pushRules.isSolved(state)).toBe(false);
     for (const action of ["right", "left", "down", "right"]) {
-      expect(pushRules.step(state, action)).toEqual([]);
+      expect(pushRules.step(state, action)).not.toBeNull();
     }
     const boxes = entitiesOfType(state, "box");
     const goals = entitiesOfType(state, "goal");
@@ -144,17 +150,18 @@ describe("minimal push rules", () => {
 
     const last = session.dispatch("right")!;
     expect(session.status).toBe("solved");
-    expect(last.diff.moved.map((m) => m.after.type).sort()).toEqual(["box", "player"]);
+    expect(last.deltas.map((delta) => delta.type)).toEqual(["move", "move"]);
+    expect(last.deltas.map((delta) => delta.id).sort()).toEqual([4, 5]);
     expect(session.dispatch("left")).toBeNull();
 
     const undone = session.undo()!;
     expect(session.status).toBe("unsolved");
-    expect(undone.diff.moved.map((m) => m.after.type).sort()).toEqual(["box", "player"]);
+    expect(undone.deltas.map((delta) => delta.type)).toEqual(["move", "move"]);
 
     const reset = session.reset()!;
     expect(reset.after).toEqual(session.initial);
     expect(session.state).not.toBe(session.initial);
-    expect(session.canUndo).toBe(false);
+    expect(session.canUndo).toBe(true);
     expect(entityById(session.state, session.state.playerId)!.pos).toMatchObject({ x: 2, y: 1 });
   });
 });

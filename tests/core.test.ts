@@ -6,7 +6,6 @@ import {
   bfs,
   createSession,
   defineRules,
-  diffEntities,
   DIRECTION_VECTOR,
   entitiesAt,
   entitiesOfType,
@@ -16,6 +15,7 @@ import {
   gridHeight,
   gridWidth,
   isDirection,
+  isMoveDelta,
   isWalkable,
   maskToPoints,
   removeEntity,
@@ -141,41 +141,6 @@ describe("entities", () => {
   });
 });
 
-describe("diffEntities", () => {
-  it("reports added, removed, moved, and updated entities", () => {
-    const before = [
-      pointEntity(1, 0, 0),
-      pointEntity(2, 0, 0, { open: false }),
-      pointEntity(3, 1, 1, { open: false }),
-      pointEntity(4, 2, 2),
-    ];
-    const after = [
-      pointEntity(1, 0, 0),
-      pointEntity(2, 1, 0, { open: true }),
-      pointEntity(3, 1, 1, { open: true }),
-    ];
-    const diff = diffEntities(before, after);
-    expect(diff.added).toEqual([]);
-    expect(diff.removed.map((e) => e.id)).toEqual([4]);
-    expect(diff.moved.map(({ before, after }) => [before.id, after.pos.x, after.pos.y])).toEqual([
-      [2, 1, 0],
-    ]);
-    expect(diff.updated.map((e) => e.id)).toEqual([2, 3]);
-  });
-
-  it("reports a moved entity as moved only when no other field changed", () => {
-    const diff = diffEntities([pointEntity(1, 0, 0)], [pointEntity(1, 0, 1)]);
-    expect(diff.moved).toHaveLength(1);
-    expect(diff.updated).toHaveLength(0);
-  });
-
-  it("reports spawns and despawns", () => {
-    const diff = diffEntities([], [pointEntity(1, 0, 0)]);
-    expect(diff.added.map((e) => e.id)).toEqual([1]);
-    expect(diff.removed).toEqual([]);
-  });
-});
-
 interface WalkerLevel {
   map: boolean[][];
   start: Point;
@@ -198,7 +163,7 @@ const walkerRules = defineRules<WalkerLevel, WalkerState>({
     const next = stepPos(player.pos, action);
     if (!isWalkable(draft.map, next)) return null;
     player.pos = next;
-    return [{ type: "moved", id: player.id, to: next.clone() }];
+    return [{ type: "move", id: player.id, to: next.clone() }];
   },
   isSolved(state) {
     const player = entityById(state, state.playerId)!;
@@ -231,8 +196,7 @@ describe("Session", () => {
     const transition = session.dispatch("right")!;
     expect(transition.kind).toBe("step");
     expect(transition.action).toBe("right");
-    expect(transition.events).toEqual([{ type: "moved", id: 1, to: new Point(1, 0) }]);
-    expect(transition.diff.moved).toHaveLength(1);
+    expect(transition.deltas).toEqual([{ type: "move", id: 1, to: new Point(1, 0) }]);
     expect(transition.before.entities[0].pos).toMatchObject({ x: 0, y: 0 });
     expect(transition.after.entities[0].pos).toMatchObject({ x: 1, y: 0 });
     expect(transition.after.entities[0].pos).toBeInstanceOf(Point);
@@ -258,73 +222,77 @@ describe("Session", () => {
 
     const undone = session.undo()!;
     expect(undone.kind).toBe("undo");
-    expect(undone.events).toEqual([]);
+    expect(undone.deltas).toEqual([{ type: "move", id: 1, to: new Point(1, 0) }]);
+    expect(isMoveDelta(undone.deltas[0])).toBe(true);
     expect(session.status).toBe("unsolved");
     expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 0 });
-    expect(undone.diff.moved).toHaveLength(1);
     // The snapshot handed back still has live Point instances.
     expect(session.state.entities[0].pos).toBeInstanceOf(Point);
     expect(session.undo()).not.toBeNull();
     expect(session.undo()).toBeNull();
   });
 
-  it("resets to initial state and clears history by default", () => {
+  it("resets to initial state without clearing history", () => {
     const session = createSession(walkerRules, walkerLevel());
     session.dispatch("right");
     const reset = session.reset()!;
     expect(reset.kind).toBe("reset");
     expect(reset.before.entities[0].pos).toMatchObject({ x: 1, y: 0 });
     expect(reset.after.entities[0].pos).toMatchObject({ x: 0, y: 0 });
-    expect(session.canUndo).toBe(false);
+    expect(reset.deltas).toEqual([{ type: "move", id: 1, to: new Point(0, 0) }]);
+    expect(session.canUndo).toBe(true);
     expect(session.state).not.toBe(session.initial);
     expect(session.state.entities[0].pos).not.toBe(session.initial.entities[0].pos);
     expect(session.state.entities[0].pos).toBeInstanceOf(Point);
+
+    // The first undo reverses the reset; older history remains available.
+    const undoReset = session.undo()!;
+    expect(undoReset.after.entities[0].pos).toMatchObject({ x: 1, y: 0 });
+    expect(undoReset.deltas).toEqual([{ type: "move", id: 1, to: new Point(1, 0) }]);
+    expect(session.undo()!.after.entities[0].pos).toMatchObject({ x: 0, y: 0 });
+    expect(session.undo()).toBeNull();
   });
 
-  it("can keep history across resets and cap history length", () => {
-    const keep = createSession(walkerRules, walkerLevel(), {
-      clearHistoryOnReset: false,
-    });
-    keep.dispatch("right");
-    keep.dispatch("left");
-    keep.reset();
-    expect(keep.canUndo).toBe(true);
-    // First undo reverses the reset; the next reaches back into pre-reset history.
-    expect(keep.undo()!.after.entities[0].pos).toMatchObject({ x: 0, y: 0 });
-    expect(keep.undo()!.after.entities[0].pos).toMatchObject({ x: 1, y: 0 });
-
-    const capped = createSession(walkerRules, walkerLevel(), { maxHistory: 2 });
-    capped.dispatch("right");
-    capped.dispatch("left");
-    capped.dispatch("right");
-    expect(capped.historyLength).toBe(2);
-    capped.undo();
-    capped.undo();
-    expect(capped.undo()).toBeNull();
+  it("keeps unbounded history", () => {
+    const session = createSession(walkerRules, walkerLevel());
+    for (let i = 0; i < 600; i++) {
+      expect(session.dispatch(i % 2 === 0 ? "right" : "left")).not.toBeNull();
+    }
+    expect(session.historyLength).toBe(600);
+    for (let i = 0; i < 600; i++) expect(session.undo()).not.toBeNull();
+    expect(session.undo()).toBeNull();
   });
 
-  it("makes reset undoable when history is kept across resets", () => {
-    const session = createSession(walkerRules, walkerLevel(), {
-      clearHistoryOnReset: false,
+  it("preserves rule-emitted deltas when different actions reach the same state", () => {
+    const actionRules = defineRules<null, WalkerState>({
+      setup() {
+        return {
+          map: [[true, true]],
+          entities: [{ id: 1, type: "player", pos: new Point(0, 0) }],
+          playerId: 1,
+        };
+      },
+      step(draft, action) {
+        if (action !== "walk" && action !== "blink") return null;
+        const player = entityById(draft, draft.playerId)!;
+        player.pos = new Point(1, 0);
+        return action === "walk"
+          ? [{ type: "move", id: player.id, to: player.pos }]
+          : [{ type: "blink", id: player.id }];
+      },
+      isSolved: () => false,
     });
-    session.dispatch("right");
-    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 0 });
-    session.reset();
-    expect(session.state.entities[0].pos).toMatchObject({ x: 0, y: 0 });
-    const undo = session.undo();
-    expect(undo).not.toBeNull();
-    expect(undo!.after.entities[0].pos).toMatchObject({ x: 1, y: 0 });
-    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 0 });
+    const walking = createSession(actionRules, null);
+    const blinking = createSession(actionRules, null);
+    const walked = walking.dispatch("walk")!;
+    const blinked = blinking.dispatch("blink")!;
+    expect(walked.after).toEqual(blinked.after);
+    expect(walked.deltas).toEqual([{ type: "move", id: 1, to: new Point(1, 0) }]);
+    expect(blinked.deltas).toEqual([{ type: "blink", id: 1 }]);
+    expect(isMoveDelta(blinked.deltas[0])).toBe(false);
   });
 
-  it("supports disabling history and custom clone implementations", () => {
-    const noHistory = createSession(walkerRules, walkerLevel(), {
-      history: false,
-    });
-    expect(noHistory.dispatch("right")).not.toBeNull();
-    expect(noHistory.canUndo).toBe(false);
-    expect(noHistory.undo()).toBeNull();
-
+  it("supports custom clone implementations", () => {
     let clones = 0;
     const custom = {
       ...walkerRules,
