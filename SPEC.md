@@ -109,9 +109,8 @@ export function defineRules<L, S extends GameState>(rules: Rules<L, S>): Rules<L
   Rules mutate the draft they are given.
 - `step` returns `null` for a rejected action (draft discarded, no history, no
   animation) or the ordered deltas produced by the accepted action. Rules
-  emit deltas explicitly; the runtime does not infer action semantics by
-  comparing the before and after states. Different actions that reach the
-  same end state can therefore produce different deltas.
+  emit deltas explicitly; two actions can reach the same end state while
+  producing different deltas.
 - Entity ids are assigned in `setup`, unique within a state and stable across
   steps.
 - Conventional deltas: `{ type: "move", id, to }` is tweened by the default
@@ -219,9 +218,9 @@ interface EntityViewFactory<S> {
   changed, replace its view from the new type's definition; update overlays
   and layers; play the animator with `transition.deltas`; finalize by
   destroying removed views and snapping transforms. For `step` transitions,
-  movement is animated only from emitted deltas; position changes without a
-  matching delta snap in finalize. `undo`/`reset` transitions carry the
-  session-diffed deltas.
+  movement is animated only from the rule-emitted deltas; position changes
+  without a matching delta snap in finalize. `undo`/`reset` transitions carry
+  the session-diffed deltas.
 - Rules may add or remove entities, but games that keep entities for the whole
   level can hide them through their views (`visible`, `alpha`, or
   `texture: undefined`) instead of deleting them.
@@ -342,8 +341,8 @@ planned mapping, kept here for when the port starts:
   entities, `ShadowbanLevel` input, `setup`, `step`, `isSolved`; preserve the
   push chains, lights/countdown/trace, ghost boxes, buttons/gates, reverse
   gates, and ordered deltas (`move`, `shadow`, `button`, `gate`, `light`) used
-  by the custom animator. No `restore()` hook is needed; `Session` diffs
-  `before`/`after` for undo/reset deltas.
+  by the custom animator. `Session` diffs `before`/`after` for undo/reset
+  deltas.
 - `src/logic/level-parser.ts` → `src/game/level.ts`: produces parsed
   `ShadowbanLevel` data plus a `LevelFormat`; text parsing stays at the host
   and editor boundary.

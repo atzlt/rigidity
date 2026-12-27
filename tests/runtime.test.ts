@@ -553,7 +553,7 @@ describe("GameRuntime", () => {
     await runtime.unmount();
   });
 
-  it("uses rule-emitted deltas rather than end-state position differences", async () => {
+  it("animates step transitions from emitted deltas only", async () => {
     const seen: { action?: string; deltas: string[]; x: number; y: number }[] = [];
     const presentation: Presentation<TestState> = {
       animator: (ctx) => ({

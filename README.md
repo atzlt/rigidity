@@ -77,7 +77,7 @@ export const pushRules = defineRules<PushLevel, PushState>({
       deltas.push({ type: "move", id: box.id, to: beyond });
     }
     player.pos = target;
-    return deltas; // ordered rule-emitted deltas drive the animator
+    return deltas; // ordered deltas drive the animator
   },
   isSolved(state) {
     const goals = entitiesOfType(state, "goal");
@@ -115,9 +115,8 @@ Headless apart from Pixi's `Point` type; no DOM, rendering, or GSAP.
   optional custom `clone`. `step` mutates the draft and returns `null` for a rejected
   action, or an ordered `Delta[]` for an accepted action. A `Delta` is a plain tagged
   object with `unknown` payload fields (e.g. `{ type: "button", id }`). Rules emit deltas
-  explicitly instead of relying on a before/after comparison: two actions can reach the
-  same end state while producing different deltas. `Rules` receives parsed level data,
-  never text.
+  explicitly: two actions can reach the same end state while producing different deltas.
+  `Rules` receives parsed level data, never text.
 - **Conventional deltas**: `{ type: "move", id, to }` is animated by the default
   animator (`MoveDelta`, `isMoveDelta`); `{ type: "spawn", id }` and
   `{ type: "despawn", id }` fade in/out; `{ type: "update", id, changes }` records changed
@@ -201,10 +200,10 @@ positions; surviving views receive after-state props while their containers stay
 before positions; removed views remain until finalize) → update overlays and layers with
 `(afterState, transition)` → run the animator with `transition.deltas` → finalize (destroy
 removed views, snap all surviving views to after-state positions and props) →
-`hooks.transition` → `hooks.solved` if this step solved the level. For `step` transitions
-the runtime never infers movement from before/after positions: a changed position without
-a corresponding delta is snapped at finalize, not animated. (`undo`/`reset` transitions
-carry the session-diffed deltas described above.) Input is locked while a transition is
+`hooks.transition` → `hooks.solved` if this step solved the level. For `step` transitions,
+movement is animated only from the rule-emitted deltas; positions changed without a
+matching delta snap at finalize. (`undo`/`reset` transitions carry the session-diffed
+deltas described above.) Input is locked while a transition is
 animating or after solving. If an entity keeps its id but changes `type`, the runtime
 destroys its old view and creates one from the new type's definition. Rules that never
 delete entities can keep inactive ones in state and hide them through their views

@@ -36,9 +36,8 @@ function changedProperties(before: object, after: object): Record<string, Proper
 }
 
 /**
- * Undo/reset have no rule action to emit deltas, so derive standard deltas
- * from the full before/after state: additions, removals, moves, and changes
- * to every other entity property.
+ * Derives deltas for undo and reset from the before/after states: additions,
+ * removals, moves, and changes to every other entity property.
  */
 function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
   const beforeById = new Map(before.entities.map((entity) => [entity.id, entity]));

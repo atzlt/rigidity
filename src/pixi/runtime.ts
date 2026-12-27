@@ -366,8 +366,8 @@ export class GameRuntime<S extends GameState = GameState> {
     }
 
     // Surviving views take their after-state props, but keep their before
-    // positions. Movement happens only for rule-emitted deltas; finalize snaps
-    // any surviving view that no delta positioned.
+    // positions. Movement comes from transition deltas; finalize places all
+    // surviving views at their after-state positions.
     const previousById = new Map(before.entities.map((entity) => [entity.id, entity]));
 
     for (const entity of after.entities) {

@@ -81,7 +81,7 @@ export interface Presentation<S extends GameState = GameState> {
   overlays?: CellOverlay<S>[];
   /** Custom Pixi layers drawn with the board. */
   layers?: LayerSpec<S>[];
-  /** Replaces the default diff animator. */
+  /** Replaces the default delta animator. */
   animator?: AnimatorFactory<S>;
   /** `"placeholder"` (default) draws dev tiles for untyped entities; `"none"` hides them. */
   fallback?: FallbackMode;

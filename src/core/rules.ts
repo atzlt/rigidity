@@ -17,8 +17,8 @@ export interface GameState {
 }
 
 /**
- * An ordered, rule-emitted delta. Deltas describe what an action did rather
- * than what can be inferred by comparing the before and after states.
+ * An ordered delta describing an action's effect. Deltas are plain tagged
+ * objects; tags and payload fields are game-defined.
  */
 export interface Delta {
   type: string;
