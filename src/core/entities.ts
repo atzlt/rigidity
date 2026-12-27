@@ -8,10 +8,7 @@ export function entityById<E extends Entity>(
   return state.entities.find((entity) => entity.id === id);
 }
 
-export function entitiesAt<E extends Entity>(
-  state: { entities: readonly E[] },
-  pos: Point,
-): E[] {
+export function entitiesAt<E extends Entity>(state: { entities: readonly E[] }, pos: Point): E[] {
   return state.entities.filter((entity) => entity.pos.x === pos.x && entity.pos.y === pos.y);
 }
 
@@ -33,7 +30,9 @@ export function entitiesOfType<E extends Entity, T extends string>(
   state: { entities: readonly E[] },
   type: T,
 ): (E & { type: T })[] {
-  return state.entities.filter((entity) => entity.type === type) as (E & { type: T })[];
+  return state.entities.filter((entity) => entity.type === type) as (E & {
+    type: T;
+  })[];
 }
 
 export function nextEntityId(entities: readonly Entity[]): number {

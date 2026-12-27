@@ -122,8 +122,15 @@ describe("entities", () => {
   });
 
   it("adds entities with fresh ids and removes by id", () => {
-    const draft: GameState = { map: [[true]], entities: [pointEntity(5, 0, 0)] };
-    const created = addEntity(draft, { type: "crate", pos: new Point(1, 1), weight: 3 });
+    const draft: GameState = {
+      map: [[true]],
+      entities: [pointEntity(5, 0, 0)],
+    };
+    const created = addEntity(draft, {
+      type: "crate",
+      pos: new Point(1, 1),
+      weight: 3,
+    });
     expect(created.id).toBe(6);
     expect(created.weight).toBe(3);
     expect(draft.entities).toHaveLength(2);
@@ -275,7 +282,9 @@ describe("Session", () => {
   });
 
   it("can keep history across resets and cap history length", () => {
-    const keep = createSession(walkerRules, walkerLevel(), { clearHistoryOnReset: false });
+    const keep = createSession(walkerRules, walkerLevel(), {
+      clearHistoryOnReset: false,
+    });
     keep.dispatch("right");
     keep.dispatch("left");
     keep.reset();
@@ -293,13 +302,18 @@ describe("Session", () => {
   });
 
   it("supports disabling history and custom clone implementations", () => {
-    const noHistory = createSession(walkerRules, walkerLevel(), { history: false });
+    const noHistory = createSession(walkerRules, walkerLevel(), {
+      history: false,
+    });
     expect(noHistory.dispatch("right")).not.toBeNull();
     expect(noHistory.canUndo).toBe(false);
     expect(noHistory.undo()).toBeNull();
 
     let clones = 0;
-    const custom = { ...walkerRules, clone: (state: WalkerState) => (clones++, structuredClone(state)) };
+    const custom = {
+      ...walkerRules,
+      clone: (state: WalkerState) => (clones++, structuredClone(state)),
+    };
     const session = createSession(custom, walkerLevel());
     expect(clones).toBe(1);
     session.dispatch("right");
