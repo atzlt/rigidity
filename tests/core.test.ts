@@ -289,6 +289,8 @@ describe("Session", () => {
     keep.dispatch("left");
     keep.reset();
     expect(keep.canUndo).toBe(true);
+    // First undo reverses the reset; the next reaches back into pre-reset history.
+    expect(keep.undo()!.after.entities[0].pos).toMatchObject({ x: 0, y: 0 });
     expect(keep.undo()!.after.entities[0].pos).toMatchObject({ x: 1, y: 0 });
 
     const capped = createSession(walkerRules, walkerLevel(), { maxHistory: 2 });
@@ -299,6 +301,20 @@ describe("Session", () => {
     capped.undo();
     capped.undo();
     expect(capped.undo()).toBeNull();
+  });
+
+  it("makes reset undoable when history is kept across resets", () => {
+    const session = createSession(walkerRules, walkerLevel(), {
+      clearHistoryOnReset: false,
+    });
+    session.dispatch("right");
+    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 0 });
+    session.reset();
+    expect(session.state.entities[0].pos).toMatchObject({ x: 0, y: 0 });
+    const undo = session.undo();
+    expect(undo).not.toBeNull();
+    expect(undo!.after.entities[0].pos).toMatchObject({ x: 1, y: 0 });
+    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 0 });
   });
 
   it("supports disabling history and custom clone implementations", () => {

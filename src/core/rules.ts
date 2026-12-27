@@ -16,7 +16,7 @@ export interface GameState {
   entities: Entity[];
 }
 
-export type GameEvent = { type: string; [key: string]: any };
+export type GameEvent = { type: string; [key: string]: unknown };
 
 export interface Rules<L, S extends GameState = GameState> {
   /** Builds the initial state from parsed level data. */

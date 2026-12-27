@@ -3,9 +3,10 @@ import { diffEntities, type EntityDiff } from "./diff";
 import type { GameEvent, GameState, Rules } from "./rules";
 
 export type SessionStatus = "unsolved" | "solved";
+export type TransitionKind = "step" | "undo" | "reset";
 
 export interface Transition<S extends GameState = GameState> {
-  kind: "step" | "undo" | "reset";
+  kind: TransitionKind;
   action?: string;
   before: S;
   after: S;
@@ -27,7 +28,7 @@ function defaultClone<S>(state: S): S {
 }
 
 export class Session<S extends GameState = GameState> {
-  private readonly rules: Rules<any, S>;
+  private readonly rules: Rules<unknown, S>;
   private readonly cloneState: (state: S) => S;
   private readonly historyEnabled: boolean;
   private readonly maxHistory: number;
@@ -39,11 +40,12 @@ export class Session<S extends GameState = GameState> {
   readonly initial: S;
 
   /** Prefer `createSession(rules, level)` for type-checked level input. */
-  constructor(rules: Rules<any, S>, level: unknown, options: SessionOptions = {}) {
+  constructor(rules: Rules<unknown, S>, level: unknown, options: SessionOptions = {}) {
     this.rules = rules;
     this.cloneState = rules.clone ?? defaultClone;
     this.historyEnabled = options.history ?? true;
-    this.maxHistory = Math.max(0, Math.floor(options.maxHistory ?? 500));
+    const maxHistory = options.maxHistory ?? 500;
+    this.maxHistory = Number.isFinite(maxHistory) ? Math.max(0, Math.floor(maxHistory)) : 500;
     this.clearHistoryOnReset = options.clearHistoryOnReset ?? true;
 
     this.initial = rules.setup(level);
@@ -115,7 +117,12 @@ export class Session<S extends GameState = GameState> {
   reset(): Transition<S> | null {
     const before = this.current;
     const after = this.cloneState(this.initial);
-    if (this.clearHistoryOnReset) this.past.length = 0;
+    if (this.clearHistoryOnReset) {
+      this.past.length = 0;
+    } else {
+      // Keep the pre-reset state so the next undo reverses the reset itself.
+      this.record(before);
+    }
 
     this.current = after;
     this.solved = this.rules.isSolved(after);

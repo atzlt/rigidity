@@ -49,7 +49,7 @@ export function addEntity<S extends GameState, E extends Omit<Entity, "id">>(
   entity: E,
 ): E & { id: number } {
   const created = { ...entity, id: nextEntityId(state.entities) };
-  state.entities.push(created as unknown as Entity);
+  state.entities.push(created);
   return created;
 }
 
