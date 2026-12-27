@@ -141,7 +141,7 @@ const presentation: Presentation<PushState> = {
     player: {
       texture: playerTexture, // Texture, asset alias, or URL; or (entity, state) => ...
       size: 0.9, // width as a fraction of a cell; default 0.9
-      tint: (entity, state) => (state.facingLeft ? 0xbbddff : 0xffffff),
+      tint: (entity) => (entity.type === "player" ? 0xffffff : 0xdde6ff),
       zBias: 5,
     },
     gate: {

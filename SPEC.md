@@ -276,6 +276,45 @@ mountWorkbench<L, S extends GameState>({
   undo/reset, and solved handling. The demo page also offers the workbench via
   `#editor`.
 
+## Shadowban port (postponed)
+
+Shadowban stays in its own repository and consumes Rigidity through source
+aliases; Rollup inlines the framework into shadowban's static bundle. The
+planned mapping, kept here for when the port starts:
+
+- `src/logic/world.ts` → `src/game/rules.ts`: plain state with Pixi `Point`
+  entities, `ShadowbanLevel` input, `setup`, `step`, `isSolved`; preserve the
+  push chains, lights/countdown/trace, ghost boxes, buttons/gates, reverse
+  gates, and ordered events (`move`, `shadow`, `button`, `gate`, `light`) used
+  by the custom animator. `restore()` is removed; undo/reset come from
+  `Session`.
+- `src/logic/level-parser.ts` → `src/game/level.ts`: produces parsed
+  `ShadowbanLevel` data plus a `LevelFormat`; text parsing stays at the host
+  and editor boundary.
+- `src/util.ts`: removed in favour of `Direction`, vectors, and BFS from
+  `rigidity/core`.
+- `src/scenes/level.ts`: split into `src/game/presentation.ts` (sprite specs
+  and tints/anchors, lights-off overlay, trace layer, shadow tooltip, custom
+  GSAP animator matching the old `handleAnim` and win animation) and a thin
+  `Scene` adapter around `GameRuntime` (preload host assets, set the board
+  viewport, forward resize, navigate from `hooks.solved`, leave immediately
+  from `hooks.quit`).
+- `src/scenes/level-editor.ts`: replaced by `mountWorkbench` with the existing
+  `sdb-lang.ts` / `sdb-theme.ts` passed as `language` / `extensions`; loaded
+  lazily for `#editor` so CodeMirror stays out of the gameplay bundle.
+- `src/scenes/level-select.ts` and `src/main.ts`: pass parsed levels into
+  `createSession` / `play`; chapter metadata and `.sdb` text are compiled into
+  a generated module instead of being fetched at runtime.
+- Static / itch.io fixes applied during the port: Vite `base: "./"`, no
+  root-absolute `/levels/...` fetches or `/assets/` HTML patching, hash/query
+  routing instead of `location.pathname`, zip with `index.html` at archive
+  root, no root-relative URLs in the built files, and a smoke test from a
+  nested static subpath.
+- Parity: capture scripted state/event traces from the existing `World`
+  (basic moves, buttons/gates, lights-off, ghost boxes, reverse gates,
+  rejected actions, undo/reset) and replay them through the new rules; add
+  rule tests plus a parse+setup test over every level.
+
 ## Implementation status
 
 - Implemented in this repository: `src/core`, `src/pixi`, `src/editor`,
