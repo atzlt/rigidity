@@ -16,6 +16,7 @@ import {
   gridWidth,
   isDirection,
   isMoveDelta,
+  isUpdateDelta,
   isWalkable,
   maskToPoints,
   removeEntity,
@@ -290,6 +291,121 @@ describe("Session", () => {
     expect(walked.deltas).toEqual([{ type: "move", id: 1, to: new Point(1, 0) }]);
     expect(blinked.deltas).toEqual([{ type: "blink", id: 1 }]);
     expect(isMoveDelta(blinked.deltas[0])).toBe(false);
+  });
+
+  it("diffs all entity properties for undo and reset deltas", () => {
+    interface PaintEntity extends Entity {
+      opacity: number;
+      color: number;
+    }
+    interface PaintState extends GameState {
+      entities: PaintEntity[];
+    }
+    const paintRules = defineRules<null, PaintState>({
+      setup: () => ({
+        map: [[true]],
+        entities: [{ id: 1, type: "lamp", pos: new Point(0, 0), opacity: 1, color: 0xffffff }],
+      }),
+      step(draft, action) {
+        if (action !== "dim") return null;
+        const lamp = draft.entities[0];
+        lamp.pos = new Point(1, 0);
+        lamp.opacity = 0.4;
+        lamp.color = 0x336699;
+        draft.entities.push({
+          id: 2,
+          type: "haze",
+          pos: new Point(0, 0),
+          opacity: 0.8,
+          color: 0x000000,
+        });
+        return [{ type: "fade", id: lamp.id, opacity: lamp.opacity }];
+      },
+      isSolved: () => false,
+    });
+
+    const expected = [
+      { type: "move", id: 1, to: new Point(0, 0) },
+      {
+        type: "update",
+        id: 1,
+        changes: {
+          opacity: { before: 0.4, after: 1 },
+          color: { before: 0x336699, after: 0xffffff },
+        },
+      },
+      { type: "despawn", id: 2 },
+    ];
+
+    const session = createSession(paintRules, null);
+    session.dispatch("dim");
+    const undone = session.undo()!;
+    expect(undone.deltas).toEqual(expected);
+    expect(isUpdateDelta(undone.deltas[1])).toBe(true);
+    expect(isMoveDelta(undone.deltas[1])).toBe(false);
+    expect(session.state.entities).toHaveLength(1);
+    expect(session.state.entities[0]).toMatchObject({
+      pos: expect.objectContaining({ x: 0, y: 0 }),
+      opacity: 1,
+      color: 0xffffff,
+    });
+
+    session.dispatch("dim");
+    const reset = session.reset()!;
+    expect(reset.deltas).toEqual(expected);
+    expect(session.state.entities).toHaveLength(1);
+  });
+
+  it("diffs entity additions and removals for undo and reset deltas", () => {
+    const bagRules = defineRules<null, GameState>({
+      setup: () => ({
+        map: [[true]],
+        entities: [{ id: 1, type: "a", pos: new Point(0, 0) }],
+      }),
+      step(draft, action) {
+        if (action === "summon") {
+          draft.entities.push({ id: 2, type: "b", pos: new Point(0, 0) });
+          return [{ type: "summon", id: 2 }];
+        }
+        if (action === "banish") {
+          draft.entities = draft.entities.filter((entity) => entity.id !== 1);
+          return [{ type: "banish", id: 1 }];
+        }
+        return null;
+      },
+      isSolved: () => false,
+    });
+
+    const session = createSession(bagRules, null);
+    session.dispatch("summon");
+    expect(session.undo()!.deltas).toEqual([{ type: "despawn", id: 2 }]);
+
+    session.dispatch("banish");
+    expect(session.undo()!.deltas).toEqual([{ type: "spawn", id: 1 }]);
+
+    session.dispatch("banish");
+    expect(session.reset()!.deltas).toEqual([{ type: "spawn", id: 1 }]);
+  });
+
+  it("diffs undo and reset even when step emits no deltas", () => {
+    const bareRules = defineRules<null, WalkerState>({
+      setup: () => ({
+        map: [[true, true]],
+        entities: [{ id: 1, type: "player", pos: new Point(0, 0) }],
+        playerId: 1,
+      }),
+      step(draft, action) {
+        if (action !== "right") return null;
+        draft.entities[0].pos = new Point(1, 0);
+        return [];
+      },
+      isSolved: () => false,
+    });
+    const session = createSession(bareRules, null);
+    session.dispatch("right");
+    expect(session.undo()!.deltas).toEqual([{ type: "move", id: 1, to: new Point(0, 0) }]);
+    session.dispatch("right");
+    expect(session.reset()!.deltas).toEqual([{ type: "move", id: 1, to: new Point(0, 0) }]);
   });
 
   it("supports custom clone implementations", () => {

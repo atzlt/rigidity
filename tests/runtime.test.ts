@@ -577,6 +577,47 @@ describe("GameRuntime", () => {
     expect(runtime.viewOf(1)!.container.position).toMatchObject({ x: 20, y: 20 });
   });
 
+  it("passes session-diffed update deltas to the animator on undo and reset", async () => {
+    const seen: Transition<TestState>[] = [];
+    const presentation: Presentation<TestState> = {
+      views: {
+        player: {
+          texture: Texture.WHITE,
+          tint: (entity) => ((entity as TestEntity).charge > 0 ? 0xff0000 : 0xffffff),
+        },
+      },
+      animator: () => ({
+        play: async (transition) => {
+          seen.push(transition);
+        },
+      }),
+    };
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+
+    runtime.dispatch("charge");
+    await waitUntilIdle(runtime);
+    expect((runtime.viewOf(1)!.container.children[0] as Sprite).tint).toBe(0xff0000);
+
+    const undone = runtime.undo()!;
+    const update = {
+      type: "update",
+      id: 1,
+      changes: { charge: { before: 1, after: 0 } },
+    };
+    expect(undone.deltas).toEqual([update]);
+    await waitUntilIdle(runtime);
+    expect(seen.at(-1)?.deltas).toEqual([update]);
+    expect((runtime.viewOf(1)!.container.children[0] as Sprite).tint).toBe(0xffffff);
+
+    runtime.dispatch("charge");
+    await waitUntilIdle(runtime);
+    const reset = runtime.reset()!;
+    expect(reset.deltas).toEqual([update]);
+    await waitUntilIdle(runtime);
+    expect(seen.at(-1)?.deltas).toEqual([update]);
+  });
+
   it("tweens moves and fades spawns/removals with the default animator", async () => {
     const presentation: Presentation<TestState> = {
       theme: {

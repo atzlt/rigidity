@@ -42,6 +42,27 @@ export function isMoveDelta(delta: Delta): delta is MoveDelta {
   );
 }
 
+export interface PropertyChange {
+  before: unknown;
+  after: unknown;
+}
+
+/** Conventional delta for changed non-position entity properties. */
+export interface UpdateDelta extends Delta {
+  type: "update";
+  id: number;
+  changes: Record<string, PropertyChange>;
+}
+
+export function isUpdateDelta(delta: Delta): delta is UpdateDelta {
+  return (
+    delta.type === "update" &&
+    typeof delta.id === "number" &&
+    typeof delta.changes === "object" &&
+    delta.changes !== null
+  );
+}
+
 export interface Rules<L, S extends GameState = GameState> {
   /** Builds the initial state from parsed level data. */
   setup(level: L): S;

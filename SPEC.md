@@ -79,6 +79,19 @@ export interface MoveDelta extends Delta {
 
 export function isMoveDelta(delta: Delta): delta is MoveDelta;
 
+export interface PropertyChange {
+  before: unknown;
+  after: unknown;
+}
+
+export interface UpdateDelta extends Delta {
+  type: "update";
+  id: number;
+  changes: Record<string, PropertyChange>;
+}
+
+export function isUpdateDelta(delta: Delta): delta is UpdateDelta;
+
 export interface Rules<L, S extends GameState = GameState> {
   setup(level: L): S;
   step(draft: S, action: string): Delta[] | null;
@@ -103,8 +116,9 @@ export function defineRules<L, S extends GameState>(rules: Rules<L, S>): Rules<L
   steps.
 - Conventional deltas: `{ type: "move", id, to }` is tweened by the default
   animator, `{ type: "spawn", id }` and `{ type: "despawn", id }` fade in/out,
-  and every other delta is passed through in order to custom animators and
-  hooks.
+  `{ type: "update", id, changes }` carries changed entity fields as
+  `{ [field]: { before, after } }` for custom animators, and every other delta
+  is passed through in order to custom animators and hooks.
 
 ### Session
 
@@ -141,8 +155,10 @@ class Session<S extends GameState = GameState> {
 - `undo`/`reset` return transitions of the same shape. `reset` returns a fresh
   clone of the initial state and does not clear history: the pre-reset state
   is recorded, so the next `undo` reverses the reset and older history stays
-  available. For system-generated `undo`/`reset` transitions, the session
-  supplies `move` deltas for entities whose positions changed.
+  available. `undo`/`reset` have no rule action, so the session derives their
+  deltas by diffing `before` and `after`: `spawn` for added entities,
+  `despawn` for removed entities, `move` for position changes, and `update`
+  for every other changed entity field (opacity, color, type, etc.).
 
 ## Pixi runtime
 
@@ -202,9 +218,10 @@ interface EntityViewFactory<S> {
   before positions, retain removed views); if a surviving entity's `type`
   changed, replace its view from the new type's definition; update overlays
   and layers; play the animator with `transition.deltas`; finalize by
-  destroying removed views and snapping transforms. Movement is animated only
-  from emitted deltas; position changes without a matching delta snap in
-  finalize.
+  destroying removed views and snapping transforms. For `step` transitions,
+  movement is animated only from emitted deltas; position changes without a
+  matching delta snap in finalize. `undo`/`reset` transitions carry the
+  session-diffed deltas.
 - Rules may add or remove entities, but games that keep entities for the whole
   level can hide them through their views (`visible`, `alpha`, or
   `texture: undefined`) instead of deleting them.
@@ -216,7 +233,7 @@ interface EntityViewFactory<S> {
 - `layers`: `{ zIndex?, create(ctx) => { container, update?(state, transition?),
 destroy?() } }` for traces, board-attached decorations, etc.
 - Default animator: tween `move` deltas with GSAP, fade `spawn`/`despawn`
-  deltas, ignore other deltas. Custom animator: `(ctx) => { play(transition),
+  deltas, ignore `update` and other deltas. Custom animator: `(ctx) => { play(transition),
 cancel?() }`. The default animator is exported for delegation. Loading the
   Pixi entry registers GSAP's `PixiPlugin`; custom animators can use
   `pixi: { ... }` GSAP properties without registering it.
@@ -325,8 +342,8 @@ planned mapping, kept here for when the port starts:
   entities, `ShadowbanLevel` input, `setup`, `step`, `isSolved`; preserve the
   push chains, lights/countdown/trace, ghost boxes, buttons/gates, reverse
   gates, and ordered deltas (`move`, `shadow`, `button`, `gate`, `light`) used
-  by the custom animator. `restore()` is removed; undo/reset come from
-  `Session`.
+  by the custom animator. No `restore()` hook is needed; `Session` diffs
+  `before`/`after` for undo/reset deltas.
 - `src/logic/level-parser.ts` → `src/game/level.ts`: produces parsed
   `ShadowbanLevel` data plus a `LevelFormat`; text parsing stays at the host
   and editor boundary.

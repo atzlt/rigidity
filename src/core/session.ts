@@ -1,5 +1,5 @@
-import { cloneDeep } from "lodash";
-import type { Delta, GameState, Rules } from "./rules";
+import { cloneDeep, isEqual } from "lodash";
+import type { Delta, GameState, PropertyChange, Rules } from "./rules";
 
 export type SessionStatus = "unsolved" | "solved";
 export type TransitionKind = "step" | "undo" | "reset";
@@ -16,16 +16,52 @@ function defaultClone<S>(state: S): S {
   return cloneDeep(state);
 }
 
-function moveDeltas<S extends GameState>(before: S, after: S): Delta[] {
-  const previousById = new Map(before.entities.map((entity) => [entity.id, entity]));
+function changedProperties(before: object, after: object): Record<string, PropertyChange> | null {
+  const previous = before as Record<string, unknown>;
+  const next = after as Record<string, unknown>;
+  const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+  const changes: Record<string, PropertyChange> = {};
+  let hasChanges = false;
+  for (const key of keys) {
+    if (key === "id" || key === "pos") continue;
+    if (
+      Object.hasOwn(previous, key) !== Object.hasOwn(next, key) ||
+      !isEqual(previous[key], next[key])
+    ) {
+      changes[key] = { before: previous[key], after: next[key] };
+      hasChanges = true;
+    }
+  }
+  return hasChanges ? changes : null;
+}
+
+/**
+ * Undo/reset have no rule action to emit deltas, so derive standard deltas
+ * from the full before/after state: additions, removals, moves, and changes
+ * to every other entity property.
+ */
+function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
+  const beforeById = new Map(before.entities.map((entity) => [entity.id, entity]));
+  const afterById = new Map(after.entities.map((entity) => [entity.id, entity]));
   const deltas: Delta[] = [];
+
   for (const entity of after.entities) {
-    const previous = previousById.get(entity.id);
-    if (!previous) continue;
+    const previous = beforeById.get(entity.id);
+    if (!previous) {
+      deltas.push({ type: "spawn", id: entity.id });
+      continue;
+    }
     if (previous.pos.x !== entity.pos.x || previous.pos.y !== entity.pos.y) {
       deltas.push({ type: "move", id: entity.id, to: entity.pos });
     }
+    const changes = changedProperties(previous, entity);
+    if (changes) deltas.push({ type: "update", id: entity.id, changes });
   }
+
+  for (const entity of before.entities) {
+    if (!afterById.has(entity.id)) deltas.push({ type: "despawn", id: entity.id });
+  }
+
   return deltas;
 }
 
@@ -96,7 +132,7 @@ export class Session<S extends GameState = GameState> {
       kind: "undo",
       before,
       after: previous,
-      deltas: moveDeltas(before, previous),
+      deltas: stateDeltas(before, previous),
     };
   }
 
@@ -113,7 +149,7 @@ export class Session<S extends GameState = GameState> {
       kind: "reset",
       before,
       after,
-      deltas: moveDeltas(before, after),
+      deltas: stateDeltas(before, after),
     };
   }
 }

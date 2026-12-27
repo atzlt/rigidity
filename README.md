@@ -120,9 +120,13 @@ Headless apart from Pixi's `Point` type; no DOM, rendering, or GSAP.
   never text.
 - **Conventional deltas**: `{ type: "move", id, to }` is animated by the default
   animator (`MoveDelta`, `isMoveDelta`); `{ type: "spawn", id }` and
-  `{ type: "despawn", id }` fade in/out. Every other delta is preserved in order for
-  custom animators and hooks. For system-generated `undo`/`reset` transitions, the
-  session supplies `move` deltas for entities whose positions changed.
+  `{ type: "despawn", id }` fade in/out; `{ type: "update", id, changes }` records changed
+  entity fields as `{ [field]: { before, after } }` (`UpdateDelta`, `isUpdateDelta`) for
+  custom animators. Every other delta is preserved in order for custom animators and
+  hooks. `undo` and `reset` have no rule action, so `Session` derives their deltas by
+  diffing `before` and `after`: `spawn` for added entities, `despawn` for removed entities,
+  `move` for position changes, and `update` for every other changed entity field such as
+  opacity or color.
 - **`Session<S>`** (`createSession(rules, level)`):
   - `dispatch(action)` clones the current state, runs `step` on the draft, discards the
     draft on `null`, records history, recomputes status, and returns a
@@ -197,9 +201,10 @@ positions; surviving views receive after-state props while their containers stay
 before positions; removed views remain until finalize) → update overlays and layers with
 `(afterState, transition)` → run the animator with `transition.deltas` → finalize (destroy
 removed views, snap all surviving views to after-state positions and props) →
-`hooks.transition` → `hooks.solved` if this step solved the level. The runtime never
-infers movement from before/after positions: a changed position without a corresponding
-delta is snapped at finalize, not animated. Input is locked while a transition is
+`hooks.transition` → `hooks.solved` if this step solved the level. For `step` transitions
+the runtime never infers movement from before/after positions: a changed position without
+a corresponding delta is snapped at finalize, not animated. (`undo`/`reset` transitions
+carry the session-diffed deltas described above.) Input is locked while a transition is
 animating or after solving. If an entity keeps its id but changes `type`, the runtime
 destroys its old view and creates one from the new type's definition. Rules that never
 delete entities can keep inactive ones in state and hide them through their views
@@ -211,10 +216,10 @@ deltas, using `theme.timing`. A custom animator factory receives an `AnimatorCon
 with `theme`, `cellSize`, `context` (`ViewContext`), `session`, live `views` by entity id,
 `positionOf`, and `snap(state)`. Its `play(transition)` returns a promise; `cancel()` must
 resolve any pending `play`. Undo and reset arrive as ordinary transitions
-(`kind: "undo" | "reset"`) with session-generated `move` deltas, so a custom animator can
-delegate them to `createDefaultAnimator`. Loading the Pixi entry registers GSAP's
-`PixiPlugin`, so custom animators can use `pixi: { ... }` GSAP properties without
-registering it themselves.
+(`kind: "undo" | "reset"`) with session-diffed deltas (`spawn`, `despawn`, `move`, and
+`update`), so a custom animator can react to property changes or delegate to
+`createDefaultAnimator`. Loading the Pixi entry registers GSAP's `PixiPlugin`, so custom
+animators can use `pixi: { ... }` GSAP properties without registering it themselves.
 
 **Hooks** (all optional; each may be synchronous or return a Promise):
 
