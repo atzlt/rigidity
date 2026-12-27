@@ -40,8 +40,6 @@ export interface WorkbenchHandle {
   setText(text: string): void;
   /** Parses the editor text and mounts gameplay. */
   run(): Promise<void>;
-  /** Quits the active game (returning to the editor). Resolves when back in the editor. */
-  stop(): Promise<void>;
   /** Tears down the editor and any running game. */
   destroy(): Promise<void>;
   focus(): void;
@@ -133,6 +131,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function shortcutLabel(win: Window | null): string {
+  const platform = win?.navigator.platform ?? "";
+  return /Mac|iPhone|iPad|iPod/i.test(platform) ? "⌘/" : "Ctrl-/";
+}
+
 /**
  * CodeMirror 6 level workbench. Edits level text, validates by parsing and
  * constructing a session, and mounts gameplay in place. Quitting gameplay
@@ -144,22 +147,27 @@ export function mountWorkbench<L, S extends GameState = GameState>(
   if (typeof document === "undefined") {
     throw new Error("mountWorkbench requires a browser document");
   }
-  const doc = document;
+  const container = options.container ?? document.body;
+  const doc = container.ownerDocument;
+  const win = doc.defaultView;
   ensureStyles(doc);
+
+  const shortcut = shortcutLabel(win);
+  const readyMessage = `Ready — ${shortcut} to play`;
 
   const { rules, format, presentation, hooks, sessionOptions, storageKey } = options;
   const readDraft = (): string | null => {
-    if (!storageKey) return null;
+    if (!storageKey || !win) return null;
     try {
-      return window.localStorage.getItem(storageKey);
+      return win.localStorage.getItem(storageKey);
     } catch {
       return null;
     }
   };
   const writeDraft = (text: string): void => {
-    if (!storageKey) return;
+    if (!storageKey || !win) return;
     try {
-      window.localStorage.setItem(storageKey, text);
+      win.localStorage.setItem(storageKey, text);
     } catch {
       // Storage can be unavailable (private mode, sandboxed iframe); drafts are optional.
     }
@@ -181,7 +189,7 @@ export function mountWorkbench<L, S extends GameState = GameState>(
 
   const hint = doc.createElement("span");
   hint.className = "rigidity-workbench__hint";
-  hint.textContent = "Ctrl-/ to play";
+  hint.textContent = `${shortcut} to play`;
 
   const playButton = doc.createElement("button");
   playButton.type = "button";
@@ -211,8 +219,6 @@ export function mountWorkbench<L, S extends GameState = GameState>(
   backButton.hidden = true;
 
   root.append(editorPane, playHost, backButton);
-
-  const container = options.container ?? doc.body;
   container.appendChild(root);
 
   let destroyed = false;
@@ -274,33 +280,32 @@ export function mountWorkbench<L, S extends GameState = GameState>(
 
   function returnToEditor(): void {
     gameHandle = null;
-    setStatus("Ready — Ctrl-/ to play", "info");
+    setStatus(readyMessage, "info");
     showEditor();
   }
 
   const mergedHooks: GameHooks<S> = {
-    start: hooks?.start ? (ctx) => hooks.start!(ctx) : undefined,
-    transition: async (transition, ctx) => {
-      if (transition.kind !== "step" || ctx.session.historyLength > 0) {
-        const moves = ctx.session.historyLength;
-        setStatus(`Moves: ${moves}`);
-      }
-      await hooks?.transition?.(transition, ctx);
-    },
+    ...hooks,
     solved: async (transition, ctx) => {
-      const moves = ctx.session.historyLength;
-      setStatus(`Solved in ${moves} ${moves === 1 ? "move" : "moves"}.`, "ok");
+      setStatus("Solved.", "ok");
       await hooks?.solved?.(transition, ctx);
     },
-    quit: hooks?.quit ? (ctx) => hooks.quit!(ctx) : undefined,
     closed: async (ctx) => {
       try {
         await hooks?.closed?.(ctx);
       } finally {
-        returnToEditor();
+        if (!destroyed) returnToEditor();
       }
     },
   };
+
+  async function quitGame(): Promise<void> {
+    if (currentRun) await currentRun.catch(() => undefined);
+    if (destroyed) return;
+    const handle = gameHandle;
+    if (!handle) return;
+    await handle.runtime.quit();
+  }
 
   async function run(): Promise<void> {
     if (destroyed || startingPlay || gameHandle !== null || currentRun !== null) return;
@@ -321,15 +326,17 @@ export function mountWorkbench<L, S extends GameState = GameState>(
         return;
       }
 
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      const active = doc.activeElement;
+      const ElementCtor = win?.HTMLElement;
+      if (ElementCtor && active instanceof ElementCtor) active.blur();
+
       editorPane.hidden = true;
       playHost.hidden = false;
       backButton.hidden = false;
       updatePlayButton();
 
       try {
-        const handle = await play(rules, level, {
-          session,
+        const handle = await play(session, {
           presentation,
           hooks: mergedHooks,
           keyboard: options.keyboard ?? true,
@@ -342,6 +349,7 @@ export function mountWorkbench<L, S extends GameState = GameState>(
         }
         gameHandle = handle;
       } catch (error) {
+        if (destroyed) return;
         showEditor();
         setStatus(errorMessage(error), "error");
       }
@@ -354,13 +362,6 @@ export function mountWorkbench<L, S extends GameState = GameState>(
       if (currentRun === task) currentRun = null;
       startingPlay = false;
       if (!destroyed) updatePlayButton();
-    }
-  }
-
-  async function stop(): Promise<void> {
-    const handle = gameHandle;
-    if (handle) {
-      await handle.runtime.quit();
     }
   }
 
@@ -377,16 +378,17 @@ export function mountWorkbench<L, S extends GameState = GameState>(
     if (handle) await handle.destroy();
     editor.destroy();
     root.remove();
+    if (!doc.querySelector(".rigidity-workbench")) doc.getElementById(STYLE_ID)?.remove();
   }
 
   playButton.addEventListener("click", () => {
     void run();
   });
   backButton.addEventListener("click", () => {
-    void stop();
+    void quitGame();
   });
 
-  setStatus("Ready — Ctrl-/ to play", "info");
+  setStatus(readyMessage, "info");
   updatePlayButton();
 
   return {
@@ -399,7 +401,6 @@ export function mountWorkbench<L, S extends GameState = GameState>(
       });
     },
     run,
-    stop,
     destroy,
     focus: () => editor.focus(),
   };

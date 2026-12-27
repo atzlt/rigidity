@@ -2,24 +2,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pushFormat, starterLevelText } from "../examples/minimal/level";
 import { pushPresentation } from "../examples/minimal/presentation";
-import { pushRules } from "../examples/minimal/rules";
+import { pushRules, type PushState } from "../examples/minimal/rules";
 import type { GameHooks } from "../src/pixi";
-import type { PushState } from "../examples/minimal/rules";
 import { mountWorkbench, type WorkbenchHandle } from "../src/editor";
 
 const mock = vi.hoisted(() => ({
-  playCalls: [] as { rules: unknown; level: unknown; options: any }[],
+  playCalls: [] as { session: unknown; options: any }[],
   hooks: null as any,
   ctx: null as any,
   session: null as any,
   quitCalls: 0,
   destroyCalls: 0,
   hookErrors: [] as unknown[],
+  playGate: null as Promise<void> | null,
 }));
 
 vi.mock("../src/pixi", () => ({
-  play: async (rules: unknown, level: unknown, options: any = {}) => {
-    const session = options.session;
+  play: async (session: unknown, options: any = {}) => {
     const hooks = options.hooks ?? {};
     let runtime: { quit: ReturnType<typeof vi.fn> };
     const ctx = {
@@ -40,11 +39,12 @@ vi.mock("../src/pixi", () => ({
         await hooks.closed?.(ctx);
       }),
     };
-    mock.playCalls.push({ rules, level, options });
+    mock.playCalls.push({ session, options });
     mock.hooks = hooks;
     mock.ctx = ctx;
     mock.session = session;
     await hooks.start?.(ctx);
+    if (mock.playGate) await mock.playGate;
     return {
       session,
       runtime,
@@ -72,6 +72,13 @@ function mount(
   return handle;
 }
 
+async function clickBack(root: HTMLElement): Promise<void> {
+  root.querySelector<HTMLButtonElement>(".rigidity-workbench__back")!.click();
+  await vi.waitFor(() => {
+    expect(root.querySelector<HTMLElement>(".rigidity-workbench__editor")!.hidden).toBe(false);
+  });
+}
+
 beforeEach(() => {
   localStorage.clear();
   mock.playCalls = [];
@@ -81,6 +88,7 @@ beforeEach(() => {
   mock.quitCalls = 0;
   mock.destroyCalls = 0;
   mock.hookErrors = [];
+  mock.playGate = null;
 });
 
 afterEach(async () => {
@@ -110,7 +118,7 @@ describe("mountWorkbench", () => {
     expect(root.isConnected).toBe(true);
   });
 
-  it("parses, runs gameplay, updates status from hooks, and returns to the editor on quit", async () => {
+  it("parses, runs gameplay, reports solved, and returns to the editor on quit", async () => {
     const events: string[] = [];
     const userHooks: GameHooks<PushState> = {
       start: () => {
@@ -142,17 +150,18 @@ describe("mountWorkbench", () => {
 
     expect(mock.playCalls).toHaveLength(1);
     const call = mock.playCalls[0];
-    expect(call.rules).toBe(pushRules);
-    expect(call.level).toMatchObject({ player: { x: 2, y: 1 } });
+    expect(call.session).toBe(mock.session);
     expect(call.options.keyboard).toBe(true);
     expect(call.options.container).toBe(playHost);
-    expect(call.options.session).toBe(mock.session);
+    expect(call.options.resizeTo).toBe(playHost);
+    expect(call.options.presentation).toBe(pushPresentation);
     expect(events).toEqual(["start"]);
     expect(editorPane.hidden).toBe(true);
     expect(playHost.hidden).toBe(false);
     expect(backButton.hidden).toBe(false);
     expect(playButton.disabled).toBe(true);
     expect(status.textContent).toBe("");
+    expect("stop" in handle).toBe(false);
 
     const session = mock.session;
     const step = (action: string) => {
@@ -162,7 +171,7 @@ describe("mountWorkbench", () => {
     };
 
     await mock.hooks.transition(step("right"), mock.ctx);
-    expect(status.textContent).toBe("Moves: 1");
+    expect(status.textContent).toBe("");
     expect(status.dataset.kind).toBe("info");
 
     step("left");
@@ -170,11 +179,11 @@ describe("mountWorkbench", () => {
     const final = step("right");
     await mock.hooks.transition(final, mock.ctx);
     await mock.hooks.solved(final, mock.ctx);
-    expect(status.textContent).toBe("Solved in 4 moves.");
+    expect(status.textContent).toBe("Solved.");
     expect(status.dataset.kind).toBe("ok");
     expect(events).toEqual(["start", "transition", "transition", "solved"]);
 
-    await handle.stop();
+    await clickBack(root);
     expect(mock.quitCalls).toBe(1);
     expect(events).toEqual(["start", "transition", "transition", "solved", "quit", "closed"]);
     expect(editorPane.hidden).toBe(false);
@@ -230,7 +239,7 @@ describe("mountWorkbench", () => {
 
     await handle.run();
     expect(events).toEqual(["start"]);
-    await handle.stop();
+    await clickBack(handle.element);
     expect(events).toEqual(["start", "quit", "closed"]);
     expect(mock.hookErrors).toHaveLength(1);
     expect(handle.element.querySelector<HTMLElement>(".rigidity-workbench__editor")!.hidden).toBe(
@@ -239,6 +248,29 @@ describe("mountWorkbench", () => {
     expect(
       handle.element.querySelector<HTMLElement>(".rigidity-workbench__play-host")!.hidden,
     ).toBe(true);
+  });
+
+  it("returns to the editor when Back is clicked while the game is still starting", async () => {
+    let release!: () => void;
+    mock.playGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const handle = mount(starterLevelText);
+    const root = handle.element;
+    const editorPane = root.querySelector<HTMLElement>(".rigidity-workbench__editor")!;
+    const playHost = root.querySelector<HTMLElement>(".rigidity-workbench__play-host")!;
+
+    const running = handle.run();
+    await vi.waitFor(() => expect(mock.playCalls).toHaveLength(1));
+    expect(playHost.hidden).toBe(false);
+
+    root.querySelector<HTMLButtonElement>(".rigidity-workbench__back")!.click();
+    release();
+    await running;
+
+    await vi.waitFor(() => expect(mock.quitCalls).toBe(1));
+    await vi.waitFor(() => expect(editorPane.hidden).toBe(false));
+    expect(playHost.hidden).toBe(true);
   });
 
   it("persists drafts per storageKey and tolerates storage failures", async () => {
@@ -275,6 +307,7 @@ describe("mountWorkbench", () => {
     await handle.destroy();
     expect(mock.destroyCalls).toBe(1);
     expect(handle.element.isConnected).toBe(false);
+    expect(document.getElementById("rigidity-workbench-style")).toBeNull();
     // Idempotent destroy.
     await handle.destroy();
     expect(mock.destroyCalls).toBe(1);
