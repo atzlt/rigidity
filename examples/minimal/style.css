@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #0b1220;
+  color: #e8eef7;
+  font-family: system-ui, sans-serif;
+  overflow: hidden;
+}
+
+.demo-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.demo-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #22304a;
+  background: #111a2b;
+}
+
+.demo-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.demo-hint,
+.demo-status {
+  margin: 0;
+  color: #8fa3bf;
+  font-size: 13px;
+}
+
+.demo-status {
+  margin-left: auto;
+  color: #e8eef7;
+}
+
+.demo-link {
+  color: #7fb3ff;
+  font-size: 13px;
+}
+
+.demo-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.demo-stage canvas {
+  display: block;
+}
