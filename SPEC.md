@@ -61,7 +61,7 @@ export interface Entity<T extends string = string> {
 }
 
 export interface GameState {
-  map: boolean[][];     // map[y][x], true = walkable; ragged rows allowed
+  map: boolean[][]; // map[y][x], true = walkable; ragged rows allowed
   entities: Entity[];
 }
 
@@ -71,7 +71,7 @@ export interface Rules<L, S extends GameState = GameState> {
   setup(level: L): S;
   step(draft: S, action: string): GameEvent[] | null;
   isSolved(state: S): boolean;
-  clone?(state: S): S;  // default lodash cloneDeep, preserves Point
+  clone?(state: S): S; // default lodash cloneDeep, preserves Point
 }
 
 export function defineRules<L, S extends GameState>(rules: Rules<L, S>): Rules<L, S>;
@@ -154,9 +154,9 @@ type TextureRef = Texture | string;
 
 interface EntitySpriteSpec<S> {
   texture: TextureRef | ((entity: Entity, state: S) => TextureRef | undefined);
-  size?: number;                 // width as fraction of a cell, aspect preserved
+  size?: number; // width as fraction of a cell, aspect preserved
   anchor?: [number, number];
-  offset?: [number, number];     // cells
+  offset?: [number, number]; // cells
   alpha?: number | ((entity: Entity, state: S) => number);
   tint?: number | ((entity: Entity, state: S) => number);
   zBias?: number;
@@ -167,7 +167,7 @@ interface EntityView {
   container: Container;
   update?(entity: Entity, state: S, transition?: Transition<S>): void;
   destroy?(): void;
-  managed?: boolean;             // default true: runtime positions and z-sorts
+  managed?: boolean; // default true: runtime positions and z-sorts
 }
 
 interface EntityViewFactory<S> {
@@ -193,7 +193,7 @@ interface EntityViewFactory<S> {
 - `overlays`: cell overlays defined by a boolean mask or point iterable, color,
   alpha, and z-index (e.g. lights-off masks).
 - `layers`: `{ zIndex?, create(ctx) => { container, update?(state, transition?),
-  destroy?() } }` for traces, board-attached decorations, etc.
+destroy?() } }` for traces, board-attached decorations, etc.
 - Default animator: tween `diff.moved` with GSAP, pop added views, fade
   removed views. Custom animator: `(ctx) => { play(transition), cancel?() }`.
   The default animator is exported for delegation.
@@ -235,7 +235,16 @@ play<L, S extends GameState>(rules: Rules<L, S>, level: L, options?: GameOptions
 
 new GameRuntime<S>({ session, stage, presentation, viewport, hooks, keyboard });
 // mount(), unmount(), setViewport(rect), quit(), dispatch(action), undo(), reset()
+// viewOf(entityId), state, status, inputEnabled, currentViewport
 ```
+
+- `viewport` is required on `GameRuntime`; hosts set it to the part of the stage
+  reserved for the board and call `setViewport(rect)` on resize. `play()` defaults it to
+  the application screen.
+- `play()` also accepts a pre-built `session` (used by the workbench to surface
+  `setup` errors before mounting), `container`, `resizeTo`, and `onClosed`.
+- Theme includes `backgroundAlpha`; sprite `size` defaults to `0.9`; anchors default to
+  `[0.5, 0.5]`. Custom view factories may provide `zBias(entity, state)`.
 
 ## Workbench editor (`rigidity/editor`)
 
@@ -266,6 +275,16 @@ mountWorkbench<L, S extends GameState>({
   rules-only (debug placeholders), demonstrating typed rules, diff animation,
   undo/reset, and solved handling. The demo page also offers the workbench via
   `#editor`.
+
+## Implementation status
+
+- Implemented in this repository: `src/core`, `src/pixi`, `src/editor`,
+  `examples/minimal`, the `scripts/pack-static.mjs` static zip/URL check, and the
+  test suites under `tests/`.
+- Verified with `npm run check`, `npm run pack`, and a manual browser smoke test of
+  the built demo served from a nested static subpath (gameplay, solving, workbench
+  parse error, Ctrl-/ play, quit back to editor).
+- Shadowban has not been rewritten; that work remains postponed by request.
 
 ## Out of scope for now
 
