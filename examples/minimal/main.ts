@@ -26,7 +26,7 @@ function bootGame(): void {
   const header = el("header", "demo-header");
   const title = el("h1", "demo-title", "Rigidity — minimal push puzzle");
   const hint = el("p", "demo-hint", "Arrows/WASD move · Z undo · R reset · Q back to editor");
-  const status = el("p", "demo-status", "Moves: 0");
+  const status = el("p", "demo-status", "Playing");
   const editLink = el("a", "demo-link", "Edit level");
   editLink.href = "#editor";
 
@@ -43,13 +43,8 @@ function bootGame(): void {
         container: stage,
         resizeTo: stage,
         hooks: {
-          transition(transition, ctx) {
-            if (transition.kind === "step" && ctx.session.status !== "solved") {
-              status.textContent = `Moves: ${ctx.session.historyLength}`;
-            }
-          },
-          solved(_transition, ctx) {
-            status.textContent = `Solved in ${ctx.session.historyLength} moves! Press Q to edit.`;
+          solved() {
+            status.textContent = "Solved! Press Q to edit.";
           },
           closed() {
             if (location.hash !== "#editor") location.hash = "#editor";
