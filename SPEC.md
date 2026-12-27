@@ -28,7 +28,8 @@ This document is the agreed design spec recorded before implementation.
   but plumbing stays simple. The level type `L` exists only at the level
   boundary (`Rules`, `LevelFormat`, entry helpers). The state type `S` is the
   single parameter threaded through session, transitions, presentation,
-  runtime, and hooks. Actions are strings. Events are plain tagged objects.
+  runtime, and hooks. Actions and directions are currently represented as
+  strings. Deltas are plain tagged objects emitted by rules in order.
 
 ## Package layout
 
@@ -65,11 +66,22 @@ export interface GameState {
   entities: Entity[];
 }
 
-export type GameEvent = { type: string; [key: string]: any };
+export interface Delta {
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface MoveDelta extends Delta {
+  type: "move";
+  id: number;
+  to: Point;
+}
+
+export function isMoveDelta(delta: Delta): delta is MoveDelta;
 
 export interface Rules<L, S extends GameState = GameState> {
   setup(level: L): S;
-  step(draft: S, action: string): GameEvent[] | null;
+  step(draft: S, action: string): Delta[] | null;
   isSolved(state: S): boolean;
   clone?(state: S): S; // default lodash cloneDeep, preserves Point
 }
@@ -83,12 +95,16 @@ export function defineRules<L, S extends GameState>(rules: Rules<L, S>): Rules<L
 - State is `cloneDeep`-able plain data: no display objects, DOM, or functions.
   Rules mutate the draft they are given.
 - `step` returns `null` for a rejected action (draft discarded, no history, no
-  animation), `[]` for an accepted action animated from the entity diff, or
-  events consumed by the presentation.
+  animation) or the ordered deltas produced by the accepted action. Rules
+  emit deltas explicitly; the runtime does not infer action semantics by
+  comparing the before and after states. Different actions that reach the
+  same end state can therefore produce different deltas.
 - Entity ids are assigned in `setup`, unique within a state and stable across
   steps.
-- The entity diff records `added`, `removed`, `moved`, and `updated` (non-pos
-  fields changed) entities automatically.
+- Conventional deltas: `{ type: "move", id, to }` is tweened by the default
+  animator, `{ type: "spawn", id }` and `{ type: "despawn", id }` fade in/out,
+  and every other delta is passed through in order to custom animators and
+  hooks.
 
 ### Session
 
@@ -98,17 +114,10 @@ interface Transition<S extends GameState = GameState> {
   action?: string;
   before: S;
   after: S;
-  events: GameEvent[];
-  diff: EntityDiff;
+  deltas: Delta[];
 }
 
-interface SessionOptions {
-  history?: boolean;             // default true
-  maxHistory?: number;           // default 500
-  clearHistoryOnReset?: boolean; // default true
-}
-
-createSession<L, S extends GameState>(rules: Rules<L, S>, level: L, opts?: SessionOptions): Session<S>;
+createSession<L, S extends GameState>(rules: Rules<L, S>, level: L): Session<S>;
 
 class Session<S extends GameState = GameState> {
   readonly state: S;
@@ -123,15 +132,17 @@ class Session<S extends GameState = GameState> {
 ```
 
 - `dispatch` clones state, runs `step` on the draft, discards on `null`,
-  otherwise pushes history, computes diff/events, evaluates `isSolved`, and
-  returns the transition. Once solved, `dispatch` returns `null`.
-- History stores prior state objects. Each dispatch works on a fresh clone, so
-  stored states are never mutated afterward.
+  otherwise pushes history, evaluates `isSolved`, and returns the transition
+  carrying the rule-emitted `deltas`. Once solved, `dispatch` returns `null`.
+- History stores prior state objects and is unbounded. Each dispatch works on
+  a fresh clone, so stored states are never mutated afterward. Core `Session`
+  has no history opt-out or cap; a host needing game-wide history can manage
+  its own history outside the per-level session.
 - `undo`/`reset` return transitions of the same shape. `reset` returns a fresh
-  clone of the initial state and clears history by default. With
-  `clearHistoryOnReset: false` the pre-reset state is recorded first, so the
-  next `undo` reverses the reset and subsequent undos continue back through
-  earlier history.
+  clone of the initial state and does not clear history: the pre-reset state
+  is recorded, so the next `undo` reverses the reset and older history stays
+  available. For system-generated `undo`/`reset` transitions, the session
+  supplies `move` deltas for entities whose positions changed.
 
 ## Pixi runtime
 
@@ -186,11 +197,14 @@ interface EntityViewFactory<S> {
   rules-only prototypes are visible.
 - Entity z-index is `pos.y * 1000 + zBias` in a sortable container. Layers and
   overlays set explicit z-indices.
-- Per-transition lifecycle: create added views; update surviving views to
-  after-state props while moved containers stay at before positions; if a
-  surviving entity's `type` changed, replace its view from the new type's
-  definition; update overlays and layers; play the animator; finalize by
-  destroying removed views and snapping transforms.
+- Per-transition lifecycle: reconcile views by entity id (create missing
+  views, update surviving views to after-state props while containers stay at
+  before positions, retain removed views); if a surviving entity's `type`
+  changed, replace its view from the new type's definition; update overlays
+  and layers; play the animator with `transition.deltas`; finalize by
+  destroying removed views and snapping transforms. Movement is animated only
+  from emitted deltas; position changes without a matching delta snap in
+  finalize.
 - Rules may add or remove entities, but games that keep entities for the whole
   level can hide them through their views (`visible`, `alpha`, or
   `texture: undefined`) instead of deleting them.
@@ -201,9 +215,11 @@ interface EntityViewFactory<S> {
   alpha, and z-index (e.g. lights-off masks).
 - `layers`: `{ zIndex?, create(ctx) => { container, update?(state, transition?),
 destroy?() } }` for traces, board-attached decorations, etc.
-- Default animator: tween `diff.moved` with GSAP, pop added views, fade
-  removed views. Custom animator: `(ctx) => { play(transition), cancel?() }`.
-  The default animator is exported for delegation.
+- Default animator: tween `move` deltas with GSAP, fade `spawn`/`despawn`
+  deltas, ignore other deltas. Custom animator: `(ctx) => { play(transition),
+cancel?() }`. The default animator is exported for delegation. Loading the
+  Pixi entry registers GSAP's `PixiPlugin`; custom animators can use
+  `pixi: { ... }` GSAP properties without registering it.
 - Input: default arrows/WASD → `"up" | "down" | "left" | "right"`, `z` undo,
   `r` reset, `q` quit. Keymap remappable; keyboard can be disabled for
   host-driven input, and `keyboardTarget` scopes listeners (default window).
@@ -258,12 +274,12 @@ new GameRuntime<S>({ session, stage, presentation, viewport, hooks, keyboard, ke
   `setup` errors before mounting) and accepts `container`, `resizeTo`, and `onClosed`.
   With an explicit `viewport`, resize tracking is left to the host; otherwise `play()`
   follows window resizes and observes element `resizeTo` targets with `ResizeObserver`.
-  The full-window wrapper also accepts `sessionOptions` for the rules/level overload.
 - Theme includes `backgroundAlpha`; sprite `size` defaults to `0.9`; anchors default to
   `[0.5, 0.5]`. Custom view factories may provide `zBias(entity, state)`.
-- `GameEvent` payload fields are `unknown`, so consumers narrow event data before use;
+- `Delta` payload fields are `unknown`, so consumers narrow delta data before use;
   finite states (`SessionStatus`, `TransitionKind`, fallback mode) are string literal
-  unions rather than runtime `enum`s.
+  unions rather than runtime `enum`s. Actions and directions are currently passed as
+  strings; that representation is not a fixed compatibility guarantee.
 
 ## Workbench editor (`rigidity/editor`)
 
@@ -295,8 +311,8 @@ mountWorkbench<L, S extends GameState>({
 ## Examples
 
 - `examples/minimal`: a parsed-level push-blocks-to-goals puzzle that runs
-  rules-only (debug placeholders), demonstrating typed rules, diff animation,
-  undo/reset, and solved handling. The demo page also offers the workbench via
+  rules-only (debug placeholders), demonstrating typed rules, delta-driven
+  animation, undo/reset, and solved handling. The demo page also offers the workbench via
   `#editor`.
 
 ## Shadowban port (postponed)
@@ -308,7 +324,7 @@ planned mapping, kept here for when the port starts:
 - `src/logic/world.ts` → `src/game/rules.ts`: plain state with Pixi `Point`
   entities, `ShadowbanLevel` input, `setup`, `step`, `isSolved`; preserve the
   push chains, lights/countdown/trace, ghost boxes, buttons/gates, reverse
-  gates, and ordered events (`move`, `shadow`, `button`, `gate`, `light`) used
+  gates, and ordered deltas (`move`, `shadow`, `button`, `gate`, `light`) used
   by the custom animator. `restore()` is removed; undo/reset come from
   `Session`.
 - `src/logic/level-parser.ts` → `src/game/level.ts`: produces parsed
@@ -333,7 +349,7 @@ planned mapping, kept here for when the port starts:
   routing instead of `location.pathname`, zip with `index.html` at archive
   root, no root-relative URLs in the built files, and a smoke test from a
   nested static subpath.
-- Parity: capture scripted state/event traces from the existing `World`
+- Parity: capture scripted state/delta traces from the existing `World`
   (basic moves, buttons/gates, lights-off, ghost boxes, reverse gates,
   rejected actions, undo/reset) and replay them through the new rules; add
   rule tests plus a parse+setup test over every level.

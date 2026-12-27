@@ -68,14 +68,16 @@ export const pushRules = defineRules<PushLevel, PushState>({
     const target = stepPos(player.pos, action);
     if (!isWalkable(draft.map, target)) return null;
     const box = entitiesOfType(draft, "box").find((e) => samePos(e.pos, target));
+    const deltas: Delta[] = [{ type: "move", id: player.id, to: target }];
     if (box) {
       const beyond = stepPos(target, action);
       if (!isWalkable(draft.map, beyond)) return null;
       if (entitiesOfType(draft, "box").some((e) => samePos(e.pos, beyond))) return null;
       box.pos = beyond;
+      deltas.push({ type: "move", id: box.id, to: beyond });
     }
     player.pos = target;
-    return []; // accepted; the default animator derives movement from the diff
+    return deltas; // ordered rule-emitted deltas drive the animator
   },
   isSolved(state) {
     const goals = entitiesOfType(state, "goal");
@@ -111,18 +113,26 @@ Headless apart from Pixi's `Point` type; no DOM, rendering, or GSAP.
   `entitiesAt`, `findEntity`, `findEntities`, and `entitiesOfType` are provided.
 - **`Rules<L, S>`** has `setup(level)`, `step(draft, action)`, `isSolved(state)`, and an
   optional custom `clone`. `step` mutates the draft and returns `null` for a rejected
-  action, `[]` for an accepted action, or semantic `GameEvent` objects (plain tagged
-  objects with `unknown` payload fields, e.g. `{ type: "button", id }`). `Rules` receives
-  parsed level data, never text.
-- **`Session<S>`** (`createSession(rules, level, options?)`):
+  action, or an ordered `Delta[]` for an accepted action. A `Delta` is a plain tagged
+  object with `unknown` payload fields (e.g. `{ type: "button", id }`). Rules emit deltas
+  explicitly instead of relying on a before/after comparison: two actions can reach the
+  same end state while producing different deltas. `Rules` receives parsed level data,
+  never text.
+- **Conventional deltas**: `{ type: "move", id, to }` is animated by the default
+  animator (`MoveDelta`, `isMoveDelta`); `{ type: "spawn", id }` and
+  `{ type: "despawn", id }` fade in/out. Every other delta is preserved in order for
+  custom animators and hooks. For system-generated `undo`/`reset` transitions, the
+  session supplies `move` deltas for entities whose positions changed.
+- **`Session<S>`** (`createSession(rules, level)`):
   - `dispatch(action)` clones the current state, runs `step` on the draft, discards the
     draft on `null`, records history, recomputes status, and returns a
     `Transition<S> | null`. Once solved, dispatch returns `null`.
-  - `undo()` / `reset()` return transitions too. History is capped (`maxHistory`, default 500). By default `reset` clears history; with `clearHistoryOnReset: false`, reset records the pre-reset state so the next undo reverses the reset, then continues through older history.
+  - `undo()` / `reset()` return transitions too. History is unbounded. `reset` does not
+    clear history: it records the pre-reset state, so the next undo reverses the reset and
+    older history remains available.
   - Status is only `"unsolved" | "solved"`.
 - **`Transition<S>`** is `{ kind: "step" | "undo" | "reset", action?, before, after,
-events, diff }`. `diff` has `added`, `removed`, `moved` (`{ before, after }`), and
-  `updated` (non-position entity fields changed), computed automatically from entity ids.
+deltas }`.
 - **Geometry helpers**: `Direction` (`"up" | "down" | "left" | "right"`), `DIRECTION_VECTOR`,
   `toVec`, `add`, `stepPos`, `samePos`, `isDirection`, `gridWidth`, `gridHeight`,
   `isWalkable`, `maskToPoints`, and a generic `bfs`.
@@ -131,7 +141,8 @@ events, diff }`. `diff` has `added`, `removed`, `moved` (`{ before, after }`), a
 
 The level type `L` appears only in `Rules`, `LevelFormat`, and entry helpers. `S` is the
 single state generic threaded through session, transitions, presentation, runtime, and
-hooks. Actions are strings; events are deliberately not generic.
+hooks. The current API passes actions and directions as strings; that representation is
+not a compatibility guarantee.
 
 ## Presentation and runtime (`rigidity/pixi`)
 
@@ -181,25 +192,29 @@ y-sorted entity layer (`zIndex = pos.y * 1000 + zBias`), custom layers (default
 is scaled to fit the viewport, capped at `maxScale`, and centered; `setViewport(rect)`
 re-lays it out. The map is treated as static board geometry after mount.
 
-**Transition lifecycle**: reconcile views (added views created at after-state positions;
-surviving views receive after-state props while moved containers stay at their before
-positions; removed views remain pending) → update overlays and layers with
-`(afterState, transition)` → run the animator → finalize (destroy removed views, snap all
-surviving views to after-state positions and props) → `hooks.transition` → `hooks.solved`
-if this step solved the level. Input is locked while a transition is animating or after
-solving. If an entity keeps its id but changes `type`, the runtime destroys its old view
-and creates one from the new type's definition. Rules that never delete entities can keep
-inactive ones in state and hide them through their views (`visible`, `alpha`, or
-`texture: undefined`).
+**Transition lifecycle**: reconcile views by entity id (new views created at after-state
+positions; surviving views receive after-state props while their containers stay at
+before positions; removed views remain until finalize) → update overlays and layers with
+`(afterState, transition)` → run the animator with `transition.deltas` → finalize (destroy
+removed views, snap all surviving views to after-state positions and props) →
+`hooks.transition` → `hooks.solved` if this step solved the level. The runtime never
+infers movement from before/after positions: a changed position without a corresponding
+delta is snapped at finalize, not animated. Input is locked while a transition is
+animating or after solving. If an entity keeps its id but changes `type`, the runtime
+destroys its old view and creates one from the new type's definition. Rules that never
+delete entities can keep inactive ones in state and hide them through their views
+(`visible`, `alpha`, or `texture: undefined`).
 
-**Animator**: the default diff animator (`createDefaultAnimator`) tweens `diff.moved`
-containers with GSAP, fades in `diff.added`, and fades out `diff.removed` using
-`theme.timing`. A custom animator factory receives an `AnimatorContext` with `theme`,
-`cellSize`, `context` (`ViewContext`), `session`, live `views` by entity id, `positionOf`,
-and `snap(state)`. Its `play(transition)` returns a promise; `cancel()` must resolve any
-pending `play`. Undo and reset arrive as ordinary transitions (`kind: "undo" | "reset"`)
-so a custom animator can delegate them to `createDefaultAnimator`. Semantic `events` are
-available on the transition for effects the diff cannot express.
+**Animator**: the default delta animator (`createDefaultAnimator`) tweens containers
+named by `move` deltas with GSAP, fades `spawn`/`despawn` targets, and ignores other
+deltas, using `theme.timing`. A custom animator factory receives an `AnimatorContext`
+with `theme`, `cellSize`, `context` (`ViewContext`), `session`, live `views` by entity id,
+`positionOf`, and `snap(state)`. Its `play(transition)` returns a promise; `cancel()` must
+resolve any pending `play`. Undo and reset arrive as ordinary transitions
+(`kind: "undo" | "reset"`) with session-generated `move` deltas, so a custom animator can
+delegate them to `createDefaultAnimator`. Loading the Pixi entry registers GSAP's
+`PixiPlugin`, so custom animators can use `pixi: { ... }` GSAP properties without
+registering it themselves.
 
 **Hooks** (all optional; each may be synchronous or return a Promise):
 
@@ -231,7 +246,7 @@ const runtime = new GameRuntime({
   viewport: { x: 0, y: 0, width: 640, height: 480 }, // e.g. left side of the screen
   hooks: {
     transition(t, ctx) {
-      /* e.g. update a host stats panel or play effects from t.events */
+      /* e.g. update a host stats panel or inspect t.deltas */
     },
     solved(t, ctx) {
       /* show overlay, navigate when a level is finished */
@@ -278,7 +293,6 @@ const workbench = mountWorkbench({
   initialText: starterLevelText,
   presentation: pushPresentation,
   hooks, // optional game hooks; start/transition/solved/quit/closed are forwarded
-  sessionOptions, // optional
   language: myCodeMirrorLanguage, // optional syntax highlighting
   extensions: [myTheme], // optional extra CodeMirror extensions
   storageKey: "my-game:draft", // optional localStorage draft
@@ -354,7 +368,7 @@ for the workbench via `language`/`extensions`.
 games/rigidity/
   SPEC.md                 agreed design spec
   index.html              minimal demo entry
-  src/core/               geometry, entities, rules, diff, session
+  src/core/               geometry, entities, rules, session
   src/pixi/               theme, input, view types, views, overlays, layers,
                           animator, runtime, play
   src/editor/             CodeMirror workbench
