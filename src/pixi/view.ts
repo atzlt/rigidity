@@ -14,6 +14,7 @@ export const ENTITY_Z_PER_ROW = 1000;
 
 /** A texture instance, an asset alias, or a URL understood by Pixi's `Texture.from`. */
 export type TextureRef = Texture | string;
+export type FallbackMode = "placeholder" | "none";
 
 export type ValueOr<S, T, E extends Entity = Entity> = T | ((entity: E, state: S) => T);
 
@@ -83,6 +84,6 @@ export interface Presentation<S extends GameState = GameState> {
   /** Replaces the default diff animator. */
   animator?: AnimatorFactory<S>;
   /** `"placeholder"` (default) draws dev tiles for untyped entities; `"none"` hides them. */
-  fallback?: "placeholder" | "none";
+  fallback?: FallbackMode;
   keymap?: KeymapInput;
 }

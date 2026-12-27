@@ -78,6 +78,10 @@ const testRules = defineRules<TestLevel, TestState>({
         draft.solved = true;
         return [{ type: "solved" }];
       }
+      case "retype": {
+        player.type = "token";
+        return [];
+      }
       default:
         return null;
     }
@@ -148,8 +152,8 @@ function baseRuntime(
     presentation?: Presentation<TestState>;
     hooks?: GameHooks<TestState>;
     keyboard?: boolean;
+    keyboardTarget?: EventTarget;
     stage?: Container;
-    onClosed?: () => void;
   } = {},
 ): {
   runtime: GameRuntime<TestState>;
@@ -170,7 +174,7 @@ function baseRuntime(
       viewport: { x: 0, y: 0, width: 100, height: 100 },
       hooks: options.hooks,
       keyboard: options.keyboard,
-      onClosed: options.onClosed,
+      keyboardTarget: options.keyboardTarget,
     }),
   );
   return { runtime, stage, session };
@@ -218,12 +222,10 @@ describe("GameRuntime", () => {
       },
     };
 
-    const onClosed = vi.fn();
     const { runtime, session } = baseRuntime({
       presentation,
       hooks,
       stage,
-      onClosed,
     });
     expect(runtime.inputEnabled).toBe(false);
     expect(runtime.dispatch("right")).toBeNull();
@@ -313,7 +315,6 @@ describe("GameRuntime", () => {
     expect(log.filter((entry) => entry === "closed")).toHaveLength(1);
     expect(stage.children).toHaveLength(0);
     expect(view.container.destroyed).toBe(true);
-    expect(onClosed).toHaveBeenCalledTimes(1);
   });
 
   it("reconciles added, moved, removed, and updated views around the animator", async () => {
@@ -629,6 +630,104 @@ describe("GameRuntime", () => {
       y: 1,
     });
     await disabled.runtime.unmount();
+  });
+
+  it("isolates transition hook failures and still runs solved afterwards", async () => {
+    const log: string[] = [];
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const presentation: Presentation<TestState> = {
+      animator: () => ({ play: async () => undefined }),
+    };
+    const hooks: GameHooks<TestState> = {
+      transition: () => {
+        log.push("transition");
+        throw new Error("transition boom");
+      },
+      solved: () => {
+        log.push("solved");
+      },
+    };
+    const { runtime } = baseRuntime({ presentation, hooks });
+    await runtime.mount();
+
+    runtime.dispatch("solve");
+    await vi.waitFor(() => expect(log).toEqual(["transition", "solved"]));
+    expect(errorSpy).toHaveBeenCalledWith("rigidity: transition hook failed", expect.any(Error));
+    errorSpy.mockRestore();
+  });
+
+  it("keeps quit and closed serial when unmount is requested during quit", async () => {
+    const log: string[] = [];
+    let finishQuit!: () => void;
+    const quitGate = new Promise<void>((resolve) => {
+      finishQuit = resolve;
+    });
+    const presentation: Presentation<TestState> = {
+      animator: () => ({ play: async () => undefined }),
+    };
+    const hooks: GameHooks<TestState> = {
+      quit: async () => {
+        log.push("quit:start");
+        await quitGate;
+        log.push("quit:end");
+      },
+      closed: () => {
+        log.push("closed");
+      },
+    };
+    const { runtime } = baseRuntime({ presentation, hooks });
+    await runtime.mount();
+
+    const quitting = runtime.quit();
+    const unmounting = runtime.unmount();
+    await Promise.resolve();
+    expect(log).toEqual(["quit:start"]);
+
+    finishQuit();
+    await Promise.all([quitting, unmounting]);
+    expect(log).toEqual(["quit:start", "quit:end", "closed"]);
+  });
+
+  it("recreates a view when an entity changes type under the same id", async () => {
+    const created: string[] = [];
+    const presentation: Presentation<TestState> = {
+      views: {
+        player: { texture: Texture.WHITE, size: 0.5 },
+        token: {
+          create() {
+            created.push("token");
+            return { container: new Container() };
+          },
+        },
+      },
+      animator: () => ({ play: async () => undefined }),
+    };
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+    expect(runtime.viewOf(1)!.container.children.length).toBe(1);
+
+    runtime.dispatch("retype");
+    await flush();
+    expect(created).toEqual(["token"]);
+    expect(runtime.viewOf(1)!.container.children.length).toBe(0);
+  });
+
+  it("attaches keyboard listeners to a custom target", async () => {
+    const target = new EventTarget();
+    const presentation: Presentation<TestState> = {
+      animator: () => ({ play: async () => undefined }),
+    };
+    const { runtime, session } = baseRuntime({ presentation, keyboardTarget: target });
+    await runtime.mount();
+
+    press("ArrowRight");
+    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
+
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+    );
+    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
+    await flush();
   });
 
   it("uses the placeholder fallback only when enabled", async () => {

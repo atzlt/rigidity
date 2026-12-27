@@ -1,7 +1,13 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import type { Texture } from "pixi.js";
 import type { Entity, GameState } from "../core";
-import type { EntitySpriteSpec, EntityView, EntityViewDefinition, ViewContext } from "./view";
+import type {
+  EntitySpriteSpec,
+  EntityView,
+  EntityViewDefinition,
+  FallbackMode,
+  ViewContext,
+} from "./view";
 
 function isFactory<S extends GameState>(
   definition: EntityViewDefinition<S>,
@@ -15,8 +21,19 @@ function resolveValue<S extends GameState, T>(
   value: T | ((entity: Entity, state: S) => T) | undefined,
   entity: Entity,
   state: S,
+): T | undefined;
+function resolveValue<S extends GameState, T>(
+  value: T | ((entity: Entity, state: S) => T) | undefined,
+  entity: Entity,
+  state: S,
   fallback: T,
-): T {
+): T;
+function resolveValue<S extends GameState, T>(
+  value: T | ((entity: Entity, state: S) => T) | undefined,
+  entity: Entity,
+  state: S,
+  fallback?: T,
+): T | undefined {
   if (value === undefined) return fallback;
   return typeof value === "function"
     ? (value as (entity: Entity, state: S) => T)(entity, state)
@@ -48,10 +65,7 @@ function createSpriteView<S extends GameState>(
     zBias: (entity, state) => resolveValue(spec.zBias, entity, state, 0),
     update(entity, state) {
       const cell = ctx.cellSize;
-      const texture = resolveTexture(
-        resolveValue(spec.texture, entity, state, undefined as Texture | string | undefined),
-        ctx,
-      );
+      const texture = resolveTexture(resolveValue(spec.texture, entity, state), ctx);
 
       if (!texture) {
         sprite.visible = false;
@@ -132,7 +146,7 @@ export function createEntityView<S extends GameState>(
   definition: EntityViewDefinition<S> | undefined,
   ctx: ViewContext<S>,
   entity: Entity,
-  fallback: "placeholder" | "none",
+  fallback: FallbackMode,
 ): EntityView<S> {
   if (definition) {
     if (isFactory(definition)) {

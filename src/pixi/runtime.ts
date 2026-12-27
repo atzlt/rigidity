@@ -17,6 +17,7 @@ import {
   LAYER_Z_DEFAULT,
   OVERLAY_Z_DEFAULT,
   type EntityView,
+  type FallbackMode,
   type Presentation,
   type TextureRef,
   type ViewContext,
@@ -61,10 +62,10 @@ export interface GameRuntimeOptions<S extends GameState = GameState> {
   /** Area of the stage in stage-local pixels where the board is laid out. */
   viewport: Rect;
   hooks?: GameHooks<S>;
-  /** Attach window keyboard controls. Defaults to true. */
+  /** Attach keyboard controls. Defaults to true. */
   keyboard?: boolean;
-  /** Internal: called at the very end of teardown (used by `play`). */
-  onClosed?: () => void;
+  /** Element/window that receives keyboard listeners. Defaults to `window`. */
+  keyboardTarget?: EventTarget;
 }
 
 interface LayerEntry<S extends GameState> {
@@ -85,14 +86,14 @@ export class GameRuntime<S extends GameState = GameState> {
 
   private readonly stage: Container;
   private readonly hooks: GameHooks<S>;
-  private readonly onClosed?: () => void;
   private readonly presentation: Presentation<S>;
   private readonly theme: ResolvedTheme;
   private readonly keymap: Keymap;
-  private readonly fallback: "placeholder" | "none";
+  private readonly fallback: FallbackMode;
   private readonly cellSize: number;
   private readonly ctx: GameContext<S>;
   private readonly keyboardEnabled: boolean;
+  private readonly keyboardTarget: EventTarget | null;
 
   private readonly root = new Container();
   private readonly background = new Graphics();
@@ -125,13 +126,13 @@ export class GameRuntime<S extends GameState = GameState> {
     this.session = options.session;
     this.stage = options.stage;
     this.hooks = options.hooks ?? {};
-    this.onClosed = options.onClosed;
     this.presentation = options.presentation ?? {};
     this.theme = resolveTheme(this.presentation.theme);
     this.keymap = resolveKeymap(this.presentation.keymap);
     this.fallback = this.presentation.fallback ?? "placeholder";
     this.cellSize = this.theme.cellWidth;
     this.keyboardEnabled = options.keyboard ?? true;
+    this.keyboardTarget = options.keyboardTarget ?? (typeof window !== "undefined" ? window : null);
     this.viewport = { ...options.viewport };
     this.ctx = { session: this.session, runtime: this };
 
@@ -336,6 +337,15 @@ export class GameRuntime<S extends GameState = GameState> {
     this.animator?.cancel?.();
   }
 
+  /** Runs one lifecycle hook; failures are logged and never stop the pipeline. */
+  private async runHook(name: string, hook: () => Awaitable<void> | undefined): Promise<void> {
+    try {
+      await hook();
+    } catch (error) {
+      console.error(`rigidity: ${name} hook failed`, error);
+    }
+  }
+
   /** Places all surviving views at their after-state positions and props. */
   private snap(state: S): void {
     for (const entity of state.entities) {
@@ -358,9 +368,17 @@ export class GameRuntime<S extends GameState = GameState> {
     const previousById = new Map(before.entities.map((entity) => [entity.id, entity]));
 
     for (const entity of after.entities) {
-      if (!previousById.has(entity.id)) continue;
+      const previous = previousById.get(entity.id);
+      if (!previous) continue;
       const view = this.viewMap.get(entity.id);
       if (!view || this.pendingRemoval.has(entity.id)) continue;
+      if (previous.type !== entity.type) {
+        // Same id, different entity kind: replace the view definition.
+        this.destroyView(view);
+        this.viewMap.delete(entity.id);
+        this.addView(entity, after, transition);
+        continue;
+      }
       this.updateView(view, entity, after, transition, movedIds.has(entity.id));
     }
 
@@ -404,11 +422,11 @@ export class GameRuntime<S extends GameState = GameState> {
 
       this.finalize(transition);
 
-      await this.hooks.transition?.(transition, this.ctx);
+      await this.runHook("transition", () => this.hooks.transition?.(transition, this.ctx));
       if (generation !== this.generation || this.closing) return;
 
       if (transition.kind === "step" && this.session.status === "solved") {
-        await this.hooks.solved?.(transition, this.ctx);
+        await this.runHook("solved", () => this.hooks.solved?.(transition, this.ctx));
       }
     } catch (error) {
       console.error("rigidity: transition failed", error);
@@ -490,11 +508,7 @@ export class GameRuntime<S extends GameState = GameState> {
     this.mounted = true;
     if (this.keyboardEnabled) this.attachKeyboard();
 
-    try {
-      await this.hooks.start?.(this.ctx);
-    } catch (error) {
-      console.error("rigidity: start hook failed", error);
-    }
+    await this.runHook("start", () => this.hooks.start?.(this.ctx));
     if (this.mounted && !this.closing) {
       this.ready = true;
     }
@@ -535,67 +549,59 @@ export class GameRuntime<S extends GameState = GameState> {
   };
 
   private attachKeyboard(): void {
-    if (this.keyboardAttached || typeof window === "undefined") return;
-    window.addEventListener("keydown", this.handleKeyDown);
+    if (this.keyboardAttached || !this.keyboardTarget) return;
+    this.keyboardTarget.addEventListener("keydown", this.handleKeyDown as EventListener);
     this.keyboardAttached = true;
   }
 
   private detachKeyboard(): void {
-    if (!this.keyboardAttached || typeof window === "undefined") return;
-    window.removeEventListener("keydown", this.handleKeyDown);
+    if (!this.keyboardAttached || !this.keyboardTarget) return;
+    this.keyboardTarget.removeEventListener("keydown", this.handleKeyDown as EventListener);
     this.keyboardAttached = false;
   }
 
-  /** Requests quit: runs the quit hook immediately, cancels animations, then tears down. */
-  quit(): Promise<void> {
-    if (this.quitPromise) return this.quitPromise;
-    if (this.closed) return Promise.resolve();
-
+  private beginClosing(): void {
     this.closing = true;
     this.ready = false;
     this.busy = true;
     this.generation++;
     this.detachKeyboard();
     this.cancelAnimation();
+  }
 
+  private teardown(): Promise<void> {
+    if (this.closePromise) return this.closePromise;
+    this.destroyScene();
+    this.mounted = false;
+
+    this.closePromise = (async () => {
+      await this.runHook("closed", () => this.hooks.closed?.(this.ctx));
+      this.closed = true;
+    })();
+    return this.closePromise;
+  }
+
+  /** Requests quit: runs the quit hook immediately, cancels animations, then tears down. */
+  quit(): Promise<void> {
+    if (this.quitPromise) return this.quitPromise;
+    if (this.closePromise) return this.closePromise;
+    if (this.closed) return Promise.resolve();
+
+    this.beginClosing();
     this.quitPromise = (async () => {
-      try {
-        await this.hooks.quit?.(this.ctx);
-      } catch (error) {
-        console.error("rigidity: quit hook failed", error);
-      }
-      await this.unmount();
+      await this.runHook("quit", () => this.hooks.quit?.(this.ctx));
+      await this.teardown();
     })();
     return this.quitPromise;
   }
 
   /** Tears down views, input, and layers, then runs the closed hook. Idempotent. */
   unmount(): Promise<void> {
-    if (this.closed) return Promise.resolve();
     if (this.closePromise) return this.closePromise;
+    if (this.quitPromise) return this.quitPromise;
+    if (this.closed) return Promise.resolve();
 
-    this.closing = true;
-    this.ready = false;
-    this.busy = true;
-    this.generation++;
-    this.detachKeyboard();
-    this.cancelAnimation();
-    this.destroyScene();
-    this.mounted = false;
-
-    this.closePromise = (async () => {
-      try {
-        await this.hooks.closed?.(this.ctx);
-      } catch (error) {
-        console.error("rigidity: closed hook failed", error);
-      }
-      this.closed = true;
-      try {
-        this.onClosed?.();
-      } catch (error) {
-        console.error("rigidity: onClosed callback failed", error);
-      }
-    })();
-    return this.closePromise;
+    this.beginClosing();
+    return this.teardown();
   }
 }
