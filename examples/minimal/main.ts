@@ -37,8 +37,8 @@ function bootGame(): void {
 
   void (async () => {
     try {
-      const level = pushFormat.parse(starterLevelText);
-      await play(pushRules, level, {
+      const initialState = pushFormat.parse(starterLevelText);
+      await play(pushRules, initialState, {
         presentation: pushPresentation,
         container: stage,
         resizeTo: stage,

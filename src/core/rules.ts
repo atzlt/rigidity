@@ -1,5 +1,6 @@
 import type { Point } from "pixi.js";
 
+/** A live object in a level state, with a stable numeric id and cell position. */
 export interface Entity<T extends string = string> {
   id: number;
   type: T;
@@ -25,23 +26,28 @@ export interface Delta {
   [key: string]: unknown;
 }
 
-/** Conventional delta for moving an entity to a cell; used by the default animator. */
-export interface MoveDelta extends Delta {
-  type: "move";
+/**
+ * Conventional generic transition delta. `to` maps entity properties to their
+ * target values; `pos` is in cell coordinates and any other key can be tweened
+ * by a view binding declared with `EntityView.tween`.
+ */
+export interface TransitionDelta extends Delta {
+  type: "transition";
   id: number;
-  to: Point;
+  to: Record<string, unknown>;
 }
 
-export function isMoveDelta(delta: Delta): delta is MoveDelta {
-  const to = delta.to as { x?: unknown; y?: unknown } | undefined;
+/** Type guard for conventional `transition` deltas. */
+export function isTransitionDelta(delta: Delta): delta is TransitionDelta {
   return (
-    delta.type === "move" &&
+    delta.type === "transition" &&
     typeof delta.id === "number" &&
-    typeof to?.x === "number" &&
-    typeof to?.y === "number"
+    typeof delta.to === "object" &&
+    delta.to !== null
   );
 }
 
+/** The previous and next value of one entity property. */
 export interface PropertyChange {
   before: unknown;
   after: unknown;
@@ -54,6 +60,7 @@ export interface UpdateDelta extends Delta {
   changes: Record<string, PropertyChange>;
 }
 
+/** Type guard for conventional `update` deltas. */
 export function isUpdateDelta(delta: Delta): delta is UpdateDelta {
   return (
     delta.type === "update" &&
@@ -63,26 +70,27 @@ export function isUpdateDelta(delta: Delta): delta is UpdateDelta {
   );
 }
 
-export interface Rules<L, S extends GameState = GameState> {
-  /** Builds the initial state from parsed level data. */
-  setup(level: L): S;
+/**
+ * The logical rules of one game over its state type `S`. Rules mutate only
+ * the draft passed to `step`.
+ */
+export interface Rules<S extends GameState = GameState> {
   /**
    * Applies one action to a mutable draft of the state.
    * Returns `null` when the action is rejected, otherwise the ordered deltas
    * produced by the action (possibly empty).
    */
   step(draft: S, action: string): Delta[] | null;
+  /** Returns true when the level is complete and no further actions are accepted. */
   isSolved(state: S): boolean;
   /** Snapshot function; defaults to lodash `cloneDeep`. */
   clone?(state: S): S;
 }
 
-export function defineRules<L, S extends GameState>(rules: Rules<L, S>): Rules<L, S> {
+/**
+ * Identity helper that gives a typed `Rules` object without changing its runtime value.
+ * @param rules The rules implementation.
+ */
+export function defineRules<S extends GameState>(rules: Rules<S>): Rules<S> {
   return rules;
-}
-
-/** Text representation of a level, used only by editors and hosts. */
-export interface LevelFormat<L> {
-  parse(text: string): L;
-  stringify?(level: L): string;
 }

@@ -2,15 +2,28 @@ import { indentWithTab } from "@codemirror/commands";
 import { EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
-import { createSession, type GameState, type LevelFormat, type Rules, type Session } from "../core";
+import { createSession, type GameState, type Rules, type Session } from "../core";
 import { play, type GameHandle, type GameHooks, type Presentation } from "../pixi";
 
-export interface WorkbenchOptions<L, S extends GameState = GameState> {
-  rules: Rules<L, S>;
-  format: LevelFormat<L>;
+/** Text representation of a level, used by the workbench. */
+export interface LevelFormat<S extends GameState = GameState> {
+  /** Parses level text into an initial game state. */
+  parse(text: string): S;
+  /** Optional conversion from an initial game state back to text. */
+  stringify?(state: S): string;
+}
+
+/** Configuration for `mountWorkbench`. */
+export interface WorkbenchOptions<S extends GameState = GameState> {
+  /** Rules used to build and drive sessions when the level is played. */
+  rules: Rules<S>;
+  /** Parser and optional printer for the level text. */
+  format: LevelFormat<S>;
   /** Level text shown when no draft is stored. */
   initialText: string;
+  /** Presentation forwarded to gameplay sessions. */
   presentation?: Presentation<S>;
+  /** Gameplay hooks forwarded by the embedded runtime. */
   hooks?: GameHooks<S>;
   /** Extra CodeMirror language extension (syntax highlighting, etc.). */
   language?: Extension;
@@ -20,20 +33,27 @@ export interface WorkbenchOptions<L, S extends GameState = GameState> {
   storageKey?: string;
   /** Mount element. Defaults to a fixed full-screen root on `document.body`. */
   container?: HTMLElement;
+  /** Title shown in the workbench toolbar. */
   title?: string;
   /** Enable gameplay keyboard controls while playing. Defaults to true. */
   keyboard?: boolean;
 }
 
+/** Handle returned by `mountWorkbench`. */
 export interface WorkbenchHandle {
+  /** Root element containing the workbench UI. */
   readonly element: HTMLElement;
+  /** CodeMirror editor view used for level text. */
   readonly editor: EditorView;
+  /** Returns the current editor text. */
   getText(): string;
+  /** Replaces the editor text. */
   setText(text: string): void;
   /** Parses the editor text and mounts gameplay. */
   run(): Promise<void>;
   /** Tears down the editor and any running game. */
   destroy(): Promise<void>;
+  /** Focuses the level editor. */
   focus(): void;
 }
 
@@ -133,8 +153,8 @@ function shortcutLabel(win: Window | null): string {
  * constructing a session, and mounts gameplay in place. Quitting gameplay
  * returns to the editor with the text intact.
  */
-export function mountWorkbench<L, S extends GameState = GameState>(
-  options: WorkbenchOptions<L, S>,
+export function mountWorkbench<S extends GameState = GameState>(
+  options: WorkbenchOptions<S>,
 ): WorkbenchHandle {
   if (typeof document === "undefined") {
     throw new Error("mountWorkbench requires a browser document");
@@ -308,11 +328,10 @@ export function mountWorkbench<L, S extends GameState = GameState>(
     const task = (async () => {
       setStatus("");
       const text = editor.state.doc.toString();
-      let level: L;
       let session: Session<S>;
       try {
-        level = format.parse(text);
-        session = createSession(rules, level);
+        const initialState = format.parse(text);
+        session = createSession(rules, initialState);
       } catch (error) {
         setStatus(errorMessage(error), "error");
         return;

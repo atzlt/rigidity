@@ -62,6 +62,7 @@ function createSpriteView<S extends GameState>(
 
   const view: SpriteView<S> = {
     container,
+    visual: sprite,
     zBias: (entity, state) => resolveValue(spec.zBias, entity, state, 0),
     update(entity, state) {
       const cell = ctx.cellSize;
@@ -142,6 +143,14 @@ function hslToHex(h: number, s: number, l: number): number {
   );
 }
 
+/**
+ * Creates the view for one entity: a factory when `definition` has `create`, a
+ * sprite spec otherwise, or the configured fallback when no definition exists.
+ * @param definition View definition for the entity's type.
+ * @param ctx Runtime view context.
+ * @param entity Entity being mounted.
+ * @param fallback What to draw when the type has no definition.
+ */
 export function createEntityView<S extends GameState>(
   definition: EntityViewDefinition<S> | undefined,
   ctx: ViewContext<S>,

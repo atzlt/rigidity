@@ -59,7 +59,7 @@ let handles: WorkbenchHandle[] = [];
 
 function mount(
   initialText: string,
-  extra: Partial<Parameters<typeof mountWorkbench<never, PushState>>[0]> = {},
+  extra: Partial<Parameters<typeof mountWorkbench<PushState>>[0]> = {},
 ) {
   const handle = mountWorkbench({
     rules: pushRules,
@@ -195,11 +195,11 @@ describe("mountWorkbench", () => {
     expect(status.dataset.kind).toBe("info");
   });
 
-  it("reports session setup errors in place", async () => {
+  it("reports session creation errors in place", async () => {
     const failingRules = {
       ...pushRules,
-      setup(): PushState {
-        throw new Error("setup exploded");
+      isSolved(): boolean {
+        throw new Error("state exploded");
       },
     };
     const handle = mountWorkbench({
@@ -214,7 +214,7 @@ describe("mountWorkbench", () => {
     expect(mock.playCalls).toHaveLength(0);
     const status = handle.element.querySelector<HTMLElement>(".rigidity-workbench__status")!;
     expect(status.dataset.kind).toBe("error");
-    expect(status.textContent).toBe("setup exploded");
+    expect(status.textContent).toBe("state exploded");
     expect(
       handle.element.querySelector<HTMLElement>(".rigidity-workbench__play-host")!.hidden,
     ).toBe(true);

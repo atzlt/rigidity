@@ -1,9 +1,11 @@
 {
   "name": "rigidity",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "A framework for grid-based, turn-based puzzle games built on PixiJS and GSAP.",
+  "files": [
+    "src"
+  ],
   "exports": {
     "./core": "./src/core/index.ts",
     "./pixi": "./src/pixi/index.ts",
@@ -20,7 +22,12 @@
     "lint": "oxlint src examples tests",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build"
+    "docs:api": "node scripts/build-api-docs.mjs",
+    "docs:dev": "npm run docs:api && vitepress dev docs",
+    "docs:build": "npm run docs:api && vitepress build docs",
+    "docs:preview": "vitepress preview docs",
+    "docs:check": "node scripts/build-api-docs.mjs --check",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run docs:check && npm run build"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -40,11 +47,14 @@
     "fflate": "^0.8.4",
     "gsap": "^3.15.1",
     "jsdom": "^31.3.0",
+    "markdown-it-task-lists": "^2.1.1",
     "oxlint": "^1.99.0",
     "pixi.js": "^8.24.0",
     "prettier": "^3.10.3",
+    "rolldown": "^1.6.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
+    "vitepress": "^1.6.4",
     "vitest": "^5.1.2"
   }
 }

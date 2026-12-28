@@ -1,7 +1,9 @@
 import { Point } from "pixi.js";
 
+/** Cardinal direction used by grid movement helpers. */
 export type Direction = "up" | "down" | "left" | "right";
 
+/** All four directions in reading order. */
 export const DIRECTIONS: readonly Direction[] = ["up", "down", "left", "right"];
 
 const VECTORS: Record<Direction, readonly [number, number]> = {
@@ -19,6 +21,7 @@ export const DIRECTION_VECTOR: Readonly<Record<Direction, Point>> = {
   right: new Point(1, 0),
 };
 
+/** Type guard for a direction string. */
 export function isDirection(value: string): value is Direction {
   return value === "up" || value === "down" || value === "left" || value === "right";
 }
@@ -29,30 +32,37 @@ export function toVec(direction: Direction): Point {
   return new Point(x, y);
 }
 
+/** Returns a new point equal to `a + b`. */
 export function add(a: Point, b: Point): Point {
   return new Point(a.x + b.x, a.y + b.y);
 }
 
+/** Returns the cell one step from `pos` in a direction. */
 export function stepPos(pos: Point, direction: Direction): Point {
   return add(pos, DIRECTION_VECTOR[direction]);
 }
 
+/** Compares two cell positions by coordinates. */
 export function samePos(a: Point, b: Point): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
+/** A rectangular or ragged grid indexed as `grid[y][x]`. */
 export type Grid<T> = ReadonlyArray<ReadonlyArray<T>>;
 
+/** Number of rows in a grid. */
 export function gridHeight(grid: Grid<unknown>): number {
   return grid.length;
 }
 
+/** Length of the widest row in a grid (0 for an empty grid). */
 export function gridWidth(grid: Grid<unknown>): number {
   let width = 0;
   for (const row of grid) width = Math.max(width, row.length);
   return width;
 }
 
+/** Reads a cell safely, returning `undefined` outside the grid. */
 export function cellAt<T>(grid: Grid<T>, x: number, y: number): T | undefined {
   return grid[y]?.[x];
 }
@@ -89,6 +99,7 @@ export function maskToPoints(mask: Grid<boolean>): Point[] {
   return points;
 }
 
+/** Search configuration for `bfs`. */
 export interface BFSOptions<Node, Key> {
   starts: readonly Node[];
   neighbours: (node: Node) => Iterable<Node>;
@@ -97,6 +108,7 @@ export interface BFSOptions<Node, Key> {
   earlyExit?: (node: Node) => boolean;
 }
 
+/** Result of a breadth-first traversal, including shortest-path reconstruction. */
 export interface BFSResult<Node, Key> {
   /** Every node accepted by the traversal, keyed by `keyOf`. */
   found: Map<Key, Node>;
@@ -106,6 +118,11 @@ export interface BFSResult<Node, Key> {
   path: (target: Key) => Node[] | null;
 }
 
+/**
+ * Generic breadth-first search from one or more starts.
+ * @param options Start nodes, neighbour iteration, a key function, and optional filters.
+ * @returns Reached nodes and a `path(target)` reconstructor.
+ */
 export function bfs<Node, Key>(options: BFSOptions<Node, Key>): BFSResult<Node, Key> {
   const { starts, neighbours, keyOf, filter, earlyExit } = options;
   const visited = new Map<Key, Node>();

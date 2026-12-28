@@ -1,0 +1,73 @@
+{
+  "core": {
+    "title": "Core",
+    "items": [
+      {
+        "text": "Entities",
+        "link": "/reference/core/entities"
+      },
+      {
+        "text": "Geometry",
+        "link": "/reference/core/geometry"
+      },
+      {
+        "text": "Rules and deltas",
+        "link": "/reference/core/rules"
+      },
+      {
+        "text": "Sessions and transitions",
+        "link": "/reference/core/session"
+      }
+    ]
+  },
+  "pixi": {
+    "title": "Pixi runtime",
+    "items": [
+      {
+        "text": "Animator",
+        "link": "/reference/pixi/animator"
+      },
+      {
+        "text": "Input and keymap",
+        "link": "/reference/pixi/input"
+      },
+      {
+        "text": "Layers",
+        "link": "/reference/pixi/layers"
+      },
+      {
+        "text": "Overlays",
+        "link": "/reference/pixi/overlays"
+      },
+      {
+        "text": "play() and app handle",
+        "link": "/reference/pixi/play"
+      },
+      {
+        "text": "GameRuntime",
+        "link": "/reference/pixi/runtime"
+      },
+      {
+        "text": "Theme",
+        "link": "/reference/pixi/theme"
+      },
+      {
+        "text": "Views and presentation",
+        "link": "/reference/pixi/view"
+      },
+      {
+        "text": "View creation",
+        "link": "/reference/pixi/views"
+      }
+    ]
+  },
+  "editor": {
+    "title": "Editor",
+    "items": [
+      {
+        "text": "Level workbench",
+        "link": "/reference/editor/workbench"
+      }
+    ]
+  }
+}

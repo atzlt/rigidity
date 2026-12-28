@@ -13,7 +13,10 @@ import { createCellOverlay, type CellOverlayHandle } from "./overlays";
 import { resolveTheme, type ResolvedTheme } from "./theme";
 import { createEntityView } from "./views";
 import {
+  ENTITY_LAYER_Z,
   ENTITY_Z_PER_ROW,
+  FLOOR_Z,
+  GRID_Z,
   LAYER_Z_DEFAULT,
   OVERLAY_Z_DEFAULT,
   type EntityView,
@@ -24,9 +27,7 @@ import {
 } from "./view";
 import type { LayerInstance } from "./layers";
 
-const FLOOR_Z = -20000;
-const GRID_Z = -19000;
-
+/** An axis-aligned rectangle in stage-local pixels. */
 export interface Rect {
   x: number;
   y: number;
@@ -34,13 +35,16 @@ export interface Rect {
   height: number;
 }
 
+/** A value that may be returned directly or through a promise. */
 export type Awaitable<T> = T | Promise<T>;
 
+/** Session and runtime passed to every lifecycle hook. */
 export interface GameContext<S extends GameState = GameState> {
   session: Session<S>;
   runtime: GameRuntime<S>;
 }
 
+/** Optional lifecycle callbacks; each may be synchronous or asynchronous. */
 export interface GameHooks<S extends GameState = GameState> {
   /** After mount, before input is enabled. */
   start?(ctx: GameContext<S>): Awaitable<void>;
@@ -54,13 +58,16 @@ export interface GameHooks<S extends GameState = GameState> {
   closed?(ctx: GameContext<S>): Awaitable<void>;
 }
 
+/** Constructor options for `GameRuntime`. The host owns the stage and HUD. */
 export interface GameRuntimeOptions<S extends GameState = GameState> {
   session: Session<S>;
   /** Host Pixi container the board is mounted into. */
   stage: Container;
+  /** Visual definitions, layers, overlays, animator, and keymap. */
   presentation?: Presentation<S>;
   /** Area of the stage in stage-local pixels where the board is laid out. */
   viewport: Rect;
+  /** Optional lifecycle hooks. */
   hooks?: GameHooks<S>;
   /** Attach keyboard controls. Defaults to true. */
   keyboard?: boolean;
@@ -82,6 +89,7 @@ interface OverlayEntry<S extends GameState> {
  * Pixi Application and any HUD outside `viewport`.
  */
 export class GameRuntime<S extends GameState = GameState> {
+  /** The session driven by this runtime. */
   readonly session: Session<S>;
 
   private readonly stage: Container;
@@ -120,8 +128,8 @@ export class GameRuntime<S extends GameState = GameState> {
   private closePromise: Promise<void> | null = null;
   private quitPromise: Promise<void> | null = null;
   private keyboardAttached = false;
-  private animationCanceled = false;
 
+  /** Creates a runtime; call `mount()` to build the scene and attach input. */
   constructor(options: GameRuntimeOptions<S>) {
     this.session = options.session;
     this.stage = options.stage;
@@ -140,24 +148,27 @@ export class GameRuntime<S extends GameState = GameState> {
     this.entityLayer.sortableChildren = true;
     this.floor.zIndex = FLOOR_Z;
     this.grid.zIndex = GRID_Z;
-    this.entityLayer.zIndex = 0;
+    this.entityLayer.zIndex = ENTITY_LAYER_Z;
     this.board.addChild(this.floor, this.grid, this.entityLayer);
     this.root.addChild(this.background, this.board);
   }
 
+  /** The current state of the underlying session. */
   get state(): S {
     return this.session.state;
   }
 
+  /** The current completion status of the underlying session. */
   get status(): "unsolved" | "solved" {
     return this.session.status;
   }
 
-  /** True while the runtime is mounted, started, not animating, and unsolved. */
+  /** True while the runtime can accept game actions (mounted, started, idle, unsolved). */
   get inputEnabled(): boolean {
-    return this.canInput();
+    return this.canAct();
   }
 
+  /** The viewport rectangle currently used to lay out the board. */
   get currentViewport(): Readonly<Rect> {
     return this.viewport;
   }
@@ -167,7 +178,8 @@ export class GameRuntime<S extends GameState = GameState> {
     return this.viewMap.get(entityId);
   }
 
-  private canInput(): boolean {
+  /** Game actions wait until any running transition and its hooks have settled. */
+  private canAct(): boolean {
     return (
       this.mounted &&
       this.ready &&
@@ -175,6 +187,11 @@ export class GameRuntime<S extends GameState = GameState> {
       !this.closing &&
       this.session.status === "unsolved"
     );
+  }
+
+  /** Undo, reset, and quit remain available while a transition is animating. */
+  private canControl(): boolean {
+    return this.mounted && !this.closing;
   }
 
   private resolveTexture = (ref: TextureRef): Texture => {
@@ -188,6 +205,7 @@ export class GameRuntime<S extends GameState = GameState> {
     const map = session.state.map;
     return {
       theme: this.theme,
+      shared: new Map(),
       cellSize: this.cellSize,
       gridWidth: gridWidth(map),
       gridHeight: gridHeight(map),
@@ -308,7 +326,7 @@ export class GameRuntime<S extends GameState = GameState> {
     const definition = this.presentation.views?.[entity.type];
     const view = createEntityView(definition, this.viewCtx, entity, this.fallback);
     const container = view.container;
-    container.alpha = 1;
+    if (!view.preserveAlpha) container.alpha = 1;
     this.entityLayer.addChild(container);
     this.viewMap.set(entity.id, view);
     this.updateView(view, entity, state, transition, false);
@@ -332,8 +350,6 @@ export class GameRuntime<S extends GameState = GameState> {
   }
 
   private cancelAnimation(): void {
-    if (this.animationCanceled) return;
-    this.animationCanceled = true;
     this.animator?.cancel?.();
   }
 
@@ -351,7 +367,7 @@ export class GameRuntime<S extends GameState = GameState> {
     for (const entity of state.entities) {
       const view = this.viewMap.get(entity.id);
       if (!view) continue;
-      view.container.alpha = 1;
+      if (!view.preserveAlpha) view.container.alpha = 1;
       this.updateView(view, entity, state, undefined, false);
     }
   }
@@ -401,10 +417,14 @@ export class GameRuntime<S extends GameState = GameState> {
     }
     this.pendingRemoval.clear();
     this.snap(transition.after);
+    for (const entry of this.overlays) entry.handle.update(transition.after, undefined);
+    for (const entry of this.layers) entry.instance.update?.(transition.after, undefined);
   }
 
   private async runTransition(transition: Transition<S>): Promise<void> {
+    const wasBusy = this.busy;
     const generation = ++this.generation;
+    if (wasBusy) this.cancelAnimation();
     this.busy = true;
 
     try {
@@ -431,31 +451,34 @@ export class GameRuntime<S extends GameState = GameState> {
     }
   }
 
-  /** Applies a game action. Returns null when rejected or while input is locked. */
+  /** Applies a game action. Returns null when rejected or while an animation is pending. */
   dispatch(action: string): Transition<S> | null {
-    if (!this.canInput()) return null;
+    if (!this.canAct()) return null;
     const transition = this.session.dispatch(action);
     if (!transition) return null;
     void this.runTransition(transition);
     return transition;
   }
 
+  /** Undoes the last state change, interrupting an in-flight transition if needed. */
   undo(): Transition<S> | null {
-    if (!this.canInput()) return null;
+    if (!this.canControl()) return null;
     const transition = this.session.undo();
     if (!transition) return null;
     void this.runTransition(transition);
     return transition;
   }
 
+  /** Resets to the initial state, interrupting an in-flight transition if needed. */
   reset(): Transition<S> | null {
-    if (!this.canInput()) return null;
+    if (!this.canControl()) return null;
     const transition = this.session.reset();
     if (!transition) return null;
     void this.runTransition(transition);
     return transition;
   }
 
+  /** Updates the host-provided board area and re-centers or rescales the board. */
   setViewport(viewport: Rect): void {
     this.viewport = { ...viewport };
     if (this.viewCtx) this.applyLayout();
@@ -490,6 +513,7 @@ export class GameRuntime<S extends GameState = GameState> {
     );
   }
 
+  /** Builds the scene, attaches input, and runs the `start` hook. Idempotent. */
   mount(): Promise<void> {
     if (this.mountPromise) return this.mountPromise;
     if (this.closed || this.closing) return Promise.resolve();
@@ -512,25 +536,14 @@ export class GameRuntime<S extends GameState = GameState> {
 
   private handleKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented) return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (!this.mounted || this.closing) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (isEditableTarget(event.target)) return;
 
     const key = event.key;
-    if (event.repeat) return;
-
     if (this.keymap.quit.includes(key)) {
       event.preventDefault();
       void this.quit();
-      return;
-    }
-
-    if (!this.canInput()) return;
-
-    const action = this.keymap.actions[key];
-    if (action !== undefined) {
-      event.preventDefault();
-      this.dispatch(action);
       return;
     }
     if (this.keymap.undo.includes(key)) {
@@ -541,6 +554,14 @@ export class GameRuntime<S extends GameState = GameState> {
     if (this.keymap.reset.includes(key)) {
       event.preventDefault();
       this.reset();
+      return;
+    }
+
+    if (!this.canAct()) return;
+    const action = this.keymap.actions[key];
+    if (action !== undefined) {
+      event.preventDefault();
+      this.dispatch(action);
     }
   };
 
@@ -557,12 +578,13 @@ export class GameRuntime<S extends GameState = GameState> {
   }
 
   private beginClosing(): void {
+    const wasBusy = this.busy;
     this.closing = true;
     this.ready = false;
     this.busy = true;
     this.generation++;
     this.detachKeyboard();
-    this.cancelAnimation();
+    if (wasBusy) this.cancelAnimation();
   }
 
   private teardown(): Promise<void> {

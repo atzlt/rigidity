@@ -1,5 +1,6 @@
 import type { ColorSource } from "pixi.js";
 
+/** Timings in seconds used by the default animator. */
 export interface ThemeTiming {
   /** Seconds for a moved entity to reach its destination. */
   move: number;
@@ -11,30 +12,43 @@ export interface ThemeTiming {
   ease: string;
 }
 
+/** Visual defaults for the board, placeholder fallback, and animator timing. */
 export interface Theme {
   /** Base cell size in pixels at scale 1. */
   cellWidth: number;
   /** When true, scale the board to fit the viewport, capped at `maxScale`. */
   fit: boolean;
+  /** Largest scale applied in fit mode. */
   maxScale: number;
+  /** Background fill behind the board and viewport. */
   background: ColorSource;
+  /** Opacity of the background fill (0 hides it). */
   backgroundAlpha: number;
+  /** Fill color for walkable floor cells. */
   floor: ColorSource;
+  /** Grid line color. */
   gridColor: ColorSource;
+  /** Grid line opacity (0 disables the grid). */
   gridAlpha: number;
+  /** Font family used by dev placeholder tiles. */
   fontFamily: string;
+  /** Text color used by dev placeholder tiles. */
   textColor: ColorSource;
+  /** Timings for default animation. */
   timing: ThemeTiming;
 }
 
+/** Partial theme accepted by `Presentation.theme`; omitted values use defaults. */
 export type ThemeInput = Partial<Omit<Theme, "timing">> & {
   timing?: Partial<ThemeTiming>;
 };
 
+/** A theme after defaults have been filled in. */
 export interface ResolvedTheme extends Theme {
   timing: ThemeTiming;
 }
 
+/** Default theme used when no theme is supplied. */
 export const DEFAULT_THEME: ResolvedTheme = {
   cellWidth: 40,
   fit: true,
@@ -54,6 +68,7 @@ export const DEFAULT_THEME: ResolvedTheme = {
   },
 };
 
+/** Merges a partial theme with `DEFAULT_THEME`, including partial timing values. */
 export function resolveTheme(input?: ThemeInput): ResolvedTheme {
   return {
     ...DEFAULT_THEME,

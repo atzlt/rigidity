@@ -1,9 +1,15 @@
 import { cloneDeep, isEqual } from "lodash";
 import type { Delta, GameState, PropertyChange, Rules } from "./rules";
 
+/** Completion status of a session. */
 export type SessionStatus = "unsolved" | "solved";
+/** The three kinds of state transitions a session can produce. */
 export type TransitionKind = "step" | "undo" | "reset";
 
+/**
+ * One accepted state change. `before` and `after` are full state snapshots;
+ * `deltas` carry the ordered effects used by a runtime or animator.
+ */
 export interface Transition<S extends GameState = GameState> {
   kind: TransitionKind;
   action?: string;
@@ -51,7 +57,7 @@ function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
       continue;
     }
     if (previous.pos.x !== entity.pos.x || previous.pos.y !== entity.pos.y) {
-      deltas.push({ type: "move", id: entity.id, to: entity.pos });
+      deltas.push({ type: "transition", id: entity.id, to: { pos: entity.pos } });
     }
     const changes = changedProperties(previous, entity);
     if (changes) deltas.push({ type: "update", id: entity.id, changes });
@@ -64,40 +70,54 @@ function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
   return deltas;
 }
 
+/**
+ * Headless state machine for one level. It owns the current state, an
+ * unbounded undo history, solved status, and the transitions returned by
+ * `dispatch`, `undo`, and `reset`.
+ */
 export class Session<S extends GameState = GameState> {
-  private readonly rules: Rules<unknown, S>;
+  private readonly rules: Rules<S>;
   private readonly cloneState: (state: S) => S;
   private readonly past: S[] = [];
   private current: S;
   private solved: boolean;
 
+  /** The initial state snapshot supplied to the session. */
   readonly initial: S;
 
-  /** Prefer `createSession(rules, level)` for type-checked level input. */
-  constructor(rules: Rules<unknown, S>, level: unknown) {
+  /** Prefer `createSession(rules, initialState)` for a typed entry point. */
+  constructor(rules: Rules<S>, initialState: S) {
     this.rules = rules;
     this.cloneState = rules.clone ?? defaultClone;
-    this.initial = rules.setup(level);
+    this.initial = this.cloneState(initialState);
     this.current = this.cloneState(this.initial);
     this.solved = rules.isSolved(this.current);
   }
 
+  /** The current state snapshot. Treat it as read-only from outside the session. */
   get state(): S {
     return this.current;
   }
 
+  /** Whether the current state satisfies `rules.isSolved`. */
   get status(): SessionStatus {
     return this.solved ? "solved" : "unsolved";
   }
 
+  /** True when `undo()` would return a transition. */
   get canUndo(): boolean {
     return this.past.length > 0;
   }
 
+  /** Number of states currently stored on the undo stack. */
   get historyLength(): number {
     return this.past.length;
   }
 
+  /**
+   * Applies a game action to a clone of the current state. Returns `null` when
+   * the level is solved or the rules reject the action.
+   */
   dispatch(action: string): Transition<S> | null {
     if (this.solved) return null;
 
@@ -119,6 +139,10 @@ export class Session<S extends GameState = GameState> {
     };
   }
 
+  /**
+   * Restores the previous state and derives deltas by diffing before and after.
+   * Reset entries are part of history, so undo can reverse a reset.
+   */
   undo(): Transition<S> | null {
     const previous = this.past.pop();
     if (!previous) return null;
@@ -135,6 +159,10 @@ export class Session<S extends GameState = GameState> {
     };
   }
 
+  /**
+   * Restores a fresh clone of `initial` without clearing history. The pre-reset
+   * state is pushed onto the undo stack, so the next undo reverses the reset.
+   */
   reset(): Transition<S> | null {
     const before = this.current;
     const after = this.cloneState(this.initial);
@@ -153,6 +181,10 @@ export class Session<S extends GameState = GameState> {
   }
 }
 
-export function createSession<L, S extends GameState>(rules: Rules<L, S>, level: L): Session<S> {
-  return new Session<S>(rules, level);
+/**
+ * Creates a session from a rules object and an initial game state. Prefer
+ * this over calling the `Session` constructor directly.
+ */
+export function createSession<S extends GameState>(rules: Rules<S>, initialState: S): Session<S> {
+  return new Session<S>(rules, initialState);
 }

@@ -1,6 +1,5 @@
 import type { Delta, Entity, GameState } from "../../src/core";
 import {
-  addEntity,
   defineRules,
   entitiesOfType,
   entityById,
@@ -9,7 +8,6 @@ import {
   samePos,
   stepPos,
 } from "../../src/core";
-import type { PushLevel } from "./level";
 
 export interface PushState extends GameState {
   entities: Entity[];
@@ -21,27 +19,7 @@ export interface PushState extends GameState {
  * pushes it one cell further when the cell behind it is free. Solved when
  * every box sits on a goal.
  */
-export const pushRules = defineRules<PushLevel, PushState>({
-  setup(level) {
-    const state: PushState = {
-      map: level.map.map((row) => [...row]),
-      entities: [],
-      playerId: 0,
-    };
-    for (const goal of level.goals) {
-      addEntity(state, { type: "goal", pos: goal.clone() });
-    }
-    for (const box of level.boxes) {
-      addEntity(state, { type: "box", pos: box.clone() });
-    }
-    const player = addEntity(state, {
-      type: "player",
-      pos: level.player.clone(),
-    });
-    state.playerId = player.id;
-    return state;
-  },
-
+export const pushRules = defineRules<PushState>({
   step(draft, action) {
     if (!isDirection(action)) return null;
     const player = entityById(draft, draft.playerId);
@@ -52,13 +30,13 @@ export const pushRules = defineRules<PushLevel, PushState>({
 
     const boxes = entitiesOfType(draft, "box");
     const box = boxes.find((entity) => samePos(entity.pos, target));
-    const deltas: Delta[] = [{ type: "move", id: player.id, to: target }];
+    const deltas: Delta[] = [{ type: "transition", id: player.id, to: { pos: target } }];
     if (box) {
       const beyond = stepPos(target, action);
       if (!isWalkable(draft.map, beyond)) return null;
       if (boxes.some((entity) => samePos(entity.pos, beyond))) return null;
       box.pos = beyond;
-      deltas.push({ type: "move", id: box.id, to: beyond });
+      deltas.push({ type: "transition", id: box.id, to: { pos: beyond } });
     }
 
     player.pos = target;

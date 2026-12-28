@@ -4,6 +4,10 @@ import { GameRuntime, type GameRuntimeOptions, type Rect } from "./runtime";
 import { resolveTheme } from "./theme";
 import type { Presentation } from "./view";
 
+/**
+ * Options for `play()`. The wrapper creates the Pixi application and fills in
+ * the stage and default viewport; most other fields mirror `GameRuntimeOptions`.
+ */
 export interface PlayOptions<S extends GameState = GameState> extends Omit<
   GameRuntimeOptions<S>,
   "session" | "stage" | "viewport"
@@ -18,6 +22,7 @@ export interface PlayOptions<S extends GameState = GameState> extends Omit<
   onClosed?: () => void;
 }
 
+/** Controls for an application mounted by `play()`. */
 export interface GameHandle<S extends GameState = GameState> {
   app: Application;
   session: Session<S>;
@@ -37,12 +42,12 @@ function isElementTarget(target: unknown): target is HTMLElement {
 
 /**
  * Convenience entry point for prototypes: owns a full-window Pixi application,
- * creates a session for `level` (or accepts a pre-built session), and mounts a
- * `GameRuntime` over the whole screen.
+ * creates a session for an initial game state (or accepts a pre-built session),
+ * and mounts a `GameRuntime` over the whole screen.
  */
-export function play<L, S extends GameState>(
-  rules: Rules<L, S>,
-  level: L,
+export function play<S extends GameState>(
+  rules: Rules<S>,
+  initialState: S,
   options?: PlayOptions<S>,
 ): Promise<GameHandle<S>>;
 export function play<S extends GameState>(
@@ -50,8 +55,8 @@ export function play<S extends GameState>(
   options?: PlayOptions<S>,
 ): Promise<GameHandle<S>>;
 export async function play<S extends GameState>(
-  rulesOrSession: Rules<unknown, S> | Session<S>,
-  levelOrOptions?: unknown,
+  rulesOrSession: Rules<S> | Session<S>,
+  initialStateOrOptions?: S | PlayOptions<S>,
   maybeOptions?: PlayOptions<S>,
 ): Promise<GameHandle<S>> {
   let session: Session<S>;
@@ -59,10 +64,10 @@ export async function play<S extends GameState>(
 
   if (rulesOrSession instanceof Session) {
     session = rulesOrSession as Session<S>;
-    options = (levelOrOptions as PlayOptions<S> | undefined) ?? {};
+    options = (initialStateOrOptions as PlayOptions<S> | undefined) ?? {};
   } else {
     options = maybeOptions ?? {};
-    session = createSession(rulesOrSession, levelOrOptions);
+    session = createSession(rulesOrSession, initialStateOrOptions as S);
   }
 
   const presentation: Presentation<S> = options.presentation ?? {};

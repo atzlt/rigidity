@@ -8,7 +8,7 @@ import {
   defineRules,
   entityById,
   isDirection,
-  isMoveDelta,
+  isTransitionDelta,
   isWalkable,
   removeEntity,
   stepPos,
@@ -16,7 +16,14 @@ import {
   type GameState,
   type Transition,
 } from "../src/core";
-import { GameRuntime, type AnimatorContext, type GameHooks, type Presentation } from "../src/pixi";
+import {
+  GameRuntime,
+  createDefaultAnimator,
+  viewVisual,
+  type AnimatorContext,
+  type GameHooks,
+  type Presentation,
+} from "../src/pixi";
 
 interface TestEntity extends Entity {
   charge: number;
@@ -28,33 +35,14 @@ interface TestState extends GameState {
   solved: boolean;
 }
 
-interface TestLevel {
-  map: boolean[][];
-  start: Point;
-}
-
-const testRules = defineRules<TestLevel, TestState>({
-  setup(level) {
-    const player: TestEntity = {
-      id: 1,
-      type: "player",
-      pos: level.start.clone(),
-      charge: 0,
-    };
-    return {
-      map: level.map.map((row) => [...row]),
-      entities: [player],
-      playerId: 1,
-      solved: false,
-    };
-  },
+const testRules = defineRules<TestState>({
   step(draft, action) {
     const player = entityById(draft, draft.playerId)!;
     if (isDirection(action)) {
       const target = stepPos(player.pos, action);
       if (!isWalkable(draft.map, target)) return null;
       player.pos = target;
-      return [{ type: "move", id: player.id, to: target }];
+      return [{ type: "transition", id: player.id, to: { pos: target } }];
     }
     switch (action) {
       case "charge": {
@@ -87,6 +75,17 @@ const testRules = defineRules<TestLevel, TestState>({
         player.pos = new Point(2, 2);
         return [{ type: "blink", id: player.id }];
       }
+      case "transition": {
+        player.pos = new Point(2, 2);
+        player.charge = 0;
+        return [
+          {
+            type: "transition",
+            id: player.id,
+            to: { pos: player.pos, charge: player.charge },
+          },
+        ];
+      }
       default:
         return null;
     }
@@ -96,14 +95,23 @@ const testRules = defineRules<TestLevel, TestState>({
   },
 });
 
-function testLevel(): TestLevel {
+function testState(): TestState {
   return {
     map: [
       [true, true, true, true],
       [true, true, true, true],
       [true, true, true, true],
     ],
-    start: new Point(1, 1),
+    entities: [
+      {
+        id: 1,
+        type: "player",
+        pos: new Point(1, 1),
+        charge: 0,
+      },
+    ],
+    playerId: 1,
+    solved: false,
   };
 }
 
@@ -163,9 +171,9 @@ function baseRuntime(
 ): {
   runtime: GameRuntime<TestState>;
   stage: Container;
-  session: ReturnType<typeof createSession<TestLevel, TestState>>;
+  session: ReturnType<typeof createSession<TestState>>;
 } {
-  const session = createSession(testRules, testLevel());
+  const session = createSession(testRules, testState());
   const stage = options.stage ?? new Container();
   const runtime = track(
     new GameRuntime<TestState>({
@@ -246,6 +254,8 @@ describe("GameRuntime", () => {
     expect(view.container.zIndex).toBe(1007);
     const sprite = view.container.children[0] as Sprite;
     expect(sprite).toBeInstanceOf(Sprite);
+    expect(view.visual).toBe(sprite);
+    expect(viewVisual(view)).toBe(sprite);
     expect(sprite.anchor).toMatchObject({ x: 0.5, y: 0.5 });
     expect(sprite.position).toMatchObject({ x: 5, y: 5 });
     expect(sprite.scale.x).toBeCloseTo(5);
@@ -271,9 +281,7 @@ describe("GameRuntime", () => {
     expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
     expect(seenTransitions.map((t) => t.kind)).toEqual(["step", "undo", "reset"]);
 
-    // Key repeat, modifier combinations, and editable targets are ignored.
-    const repeat = press("ArrowRight", { repeat: true });
-    expect(repeat.defaultPrevented).toBe(false);
+    // Modifier combinations and editable targets are ignored.
     press("ArrowRight", { ctrlKey: true });
     expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
     const input = document.createElement("input");
@@ -319,6 +327,128 @@ describe("GameRuntime", () => {
     expect(log.filter((entry) => entry === "closed")).toHaveLength(1);
     expect(stage.children).toHaveLength(0);
     expect(view.container.destroyed).toBe(true);
+  });
+
+  it("preserves alpha for custom views that manage their own container alpha", async () => {
+    const presentation: Presentation<TestState> = {
+      views: {
+        player: { texture: Texture.WHITE },
+        token: {
+          create(_ctx) {
+            const container = new Container();
+            const visual = new Sprite(Texture.WHITE);
+            container.addChild(visual);
+            container.alpha = 0.4;
+            return {
+              container,
+              visual,
+              preserveAlpha: true,
+              update() {
+                container.alpha = 0.4;
+              },
+            };
+          },
+        },
+      },
+      animator: () => ({ play: async () => undefined }),
+    };
+    const { runtime, session } = baseRuntime({ presentation });
+    await runtime.mount();
+    const player = runtime.viewOf(1)!;
+    expect(player.visual).toBe(player.container.children[0]);
+    expect(player.container.alpha).toBe(1);
+
+    runtime.dispatch("spawn");
+    await waitUntilIdle(runtime);
+    const token = session.state.entities.find((entity) => entity.type === "token")!;
+    const tokenView = runtime.viewOf(token.id)!;
+    expect(tokenView.container.alpha).toBeCloseTo(0.4);
+    expect(viewVisual(tokenView)).toBe(tokenView.visual);
+
+    runtime.dispatch("charge");
+    await waitUntilIdle(runtime);
+    expect(tokenView.container.alpha).toBeCloseTo(0.4);
+  });
+
+  it("shares one scratch map per runtime across layers, views, and animators", async () => {
+    const seen: Map<unknown, unknown>[] = [];
+    const presentation: Presentation<TestState> = {
+      views: {
+        player: {
+          create(ctx) {
+            seen.push(ctx.shared);
+            return { container: new Container() };
+          },
+        },
+      },
+      layers: [
+        {
+          create(ctx) {
+            seen.push(ctx.shared);
+            return { container: new Container() };
+          },
+        },
+      ],
+      animator: (ctx) => {
+        seen.push(ctx.context.shared);
+        return { play: async () => undefined };
+      },
+    };
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toBeInstanceOf(Map);
+    expect(new Set(seen).size).toBe(1);
+
+    const second = baseRuntime({ presentation });
+    await second.runtime.mount();
+    expect(seen).toHaveLength(6);
+    expect(seen[3]).not.toBe(seen[0]);
+    await second.runtime.unmount();
+  });
+
+  it("uses fixed input filtering and handled-key defaults", async () => {
+    const log: string[] = [];
+    const presentation: Presentation<TestState> = {
+      animator: () => ({ play: async () => undefined }),
+    };
+    const hooks: GameHooks<TestState> = {
+      quit: () => {
+        log.push("quit");
+      },
+      closed: () => {
+        log.push("closed");
+      },
+    };
+    const { runtime, session } = baseRuntime({ presentation, hooks });
+    await runtime.mount();
+
+    // Handled keys prevent the browser default and key repeat is accepted.
+    const right = press("ArrowRight");
+    expect(right.defaultPrevented).toBe(true);
+    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
+    await waitUntilIdle(runtime);
+
+    press("ArrowRight", { repeat: true });
+    expect(session.state.entities[0].pos).toMatchObject({ x: 3, y: 1 });
+    await waitUntilIdle(runtime);
+
+    // Modified chords and editable targets are ignored.
+    const modified = press("ArrowRight", { ctrlKey: true });
+    expect(modified.defaultPrevented).toBe(false);
+    expect(session.state.entities[0].pos).toMatchObject({ x: 3, y: 1 });
+
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    const editable = press("ArrowRight", { target: input });
+    expect(editable.defaultPrevented).toBe(false);
+    expect(session.state.entities[0].pos).toMatchObject({ x: 3, y: 1 });
+    input.remove();
+
+    press("q");
+    await flush();
+    expect(log).toEqual(["quit", "closed"]);
   });
 
   it("reconciles added, moved, removed, and updated views around the animator", async () => {
@@ -393,7 +523,7 @@ describe("GameRuntime", () => {
             const position = view
               ? { x: view.container.position.x, y: view.container.position.y }
               : null;
-            if (isMoveDelta(delta)) record[`moved:${id}`] = position;
+            if (isTransitionDelta(delta)) record[`moved:${id}`] = position;
             if (delta.type === "spawn") record[`spawned:${id}`] = position;
             if (delta.type === "despawn") record[`despawned:${id}`] = position;
           }
@@ -432,7 +562,14 @@ describe("GameRuntime", () => {
       y: 10,
     });
     expect(runtime.viewOf(1)!.container.zIndex).toBe(1000);
-    expect(layerLog).toEqual(["create", "update:init", "update:step", "update:step"]);
+    expect(layerLog).toEqual([
+      "create",
+      "update:init",
+      "update:step",
+      "update:init",
+      "update:step",
+      "update:init",
+    ]);
 
     // Added view exists before the animator and is positioned at its cell.
     runtime.dispatch("spawn");
@@ -616,6 +753,86 @@ describe("GameRuntime", () => {
     expect(reset.deltas).toEqual([update]);
     await waitUntilIdle(runtime);
     expect(seen.at(-1)?.deltas).toEqual([update]);
+  });
+
+  it("tweens transition deltas and view-declared properties with the default animator", async () => {
+    const alphaForCharge = (value: number) => 0.25 + 0.75 * value;
+    const presentation: Presentation<TestState> = {
+      theme: {
+        cellWidth: 10,
+        fit: false,
+        backgroundAlpha: 0,
+        timing: { move: 0.02, spawn: 0.02, remove: 0.02, ease: "none" },
+      },
+      views: {
+        player: {
+          create() {
+            const container = new Container();
+            const visual = new Sprite(Texture.WHITE);
+            container.addChild(visual);
+            return {
+              container,
+              visual,
+              tween: {
+                charge: {
+                  target: container,
+                  property: "alpha",
+                  map: alphaForCharge,
+                },
+              },
+              update(entity) {
+                container.alpha = alphaForCharge((entity as TestEntity).charge);
+              },
+            };
+          },
+        },
+      },
+      fallback: "none",
+    };
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(0.25);
+
+    // A delta naming the entity auto-tweens its changed view bindings.
+    runtime.dispatch("charge");
+    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(0.25);
+    await waitUntilIdle(runtime);
+    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(1);
+
+    // A generic transition delta tweens both pos and declared properties.
+    const slide = runtime.dispatch("transition")!;
+    expect(slide.deltas.some((delta) => isTransitionDelta(delta))).toBe(true);
+    expect(runtime.viewOf(1)!.container.position).toMatchObject({ x: 10, y: 10 });
+    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(1);
+    await waitUntilIdle(runtime);
+    expect(runtime.viewOf(1)!.container.position).toMatchObject({ x: 20, y: 20 });
+    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(0.25);
+  });
+
+  it("runs custom delta handlers on the default animator's shared timeline", async () => {
+    const seen: string[] = [];
+    const presentation: Presentation<TestState> = {
+      animator: (ctx) =>
+        createDefaultAnimator(ctx, {
+          deltas: {
+            charged(delta, api) {
+              seen.push(`${delta.type}:${String(delta.id)}`);
+              const view = api.view(1)!;
+              view.container.alpha = 0.5;
+              api.timeline.to(view.container, { alpha: 0.25, duration: 0.02, ease: "none" }, 0);
+            },
+          },
+        }),
+    };
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+
+    runtime.dispatch("charge");
+    expect(seen).toEqual(["charged:1"]);
+    expect(runtime.viewOf(1)!.container.alpha).toBe(0.5);
+    await waitUntilIdle(runtime);
+    // Finalize snap restores view state after the composed timeline finishes.
+    expect(runtime.viewOf(1)!.container.alpha).toBe(1);
   });
 
   it("tweens moves and fades spawns/removals with the default animator", async () => {

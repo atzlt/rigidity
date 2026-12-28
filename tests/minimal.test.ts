@@ -7,36 +7,41 @@ import {
   starterLevelText,
   stringifyPushLevel,
 } from "../examples/minimal/level";
-import { pushRules } from "../examples/minimal/rules";
+import { pushRules, type PushState } from "../examples/minimal/rules";
+
+function initialPushState(text = starterLevelText): PushState {
+  return pushFormat.parse(text);
+}
 
 describe("minimal level format", () => {
-  it("parses the starter level", () => {
-    const level = pushFormat.parse(starterLevelText);
-    expect(level.map).toHaveLength(4);
-    expect(level.map[0]).toEqual([false, false, false, false, false, false]);
-    expect(level.map[1]).toEqual([false, true, true, true, true, false]);
-    expect(level.player).toMatchObject({ x: 2, y: 1 });
-    expect(level.boxes.map((p) => [p.x, p.y])).toEqual([
+  it("parses the starter level into an initial game state", () => {
+    const state = initialPushState();
+    expect(state.map).toHaveLength(4);
+    expect(state.map[0]).toEqual([false, false, false, false, false, false]);
+    expect(state.map[1]).toEqual([false, true, true, true, true, false]);
+    expect(entityById(state, state.playerId)?.pos).toMatchObject({ x: 2, y: 1 });
+    expect(entitiesOfType(state, "box").map((entity) => [entity.pos.x, entity.pos.y])).toEqual([
       [3, 1],
       [3, 2],
     ]);
-    expect(level.goals.map((p) => [p.x, p.y])).toEqual([
+    expect(entitiesOfType(state, "goal").map((entity) => [entity.pos.x, entity.pos.y])).toEqual([
       [4, 1],
       [4, 2],
     ]);
   });
 
   it("parses combined tiles (+, *) and ragged maps", () => {
-    const level = parsePushLevel("+*\nG ");
-    expect(level.player).toMatchObject({ x: 0, y: 0 });
-    expect(level.boxes).toHaveLength(1);
-    expect(level.boxes[0]).toMatchObject({ x: 1, y: 0 });
-    expect(level.goals.map((g) => [g.x, g.y])).toEqual([
+    const state = parsePushLevel("+*\nG ");
+    expect(entityById(state, state.playerId)?.pos).toMatchObject({ x: 0, y: 0 });
+    const boxes = entitiesOfType(state, "box");
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0].pos).toMatchObject({ x: 1, y: 0 });
+    expect(entitiesOfType(state, "goal").map((goal) => [goal.pos.x, goal.pos.y])).toEqual([
       [0, 0],
       [1, 0],
       [0, 1],
     ]);
-    expect(level.map).toEqual([
+    expect(state.map).toEqual([
       [true, true],
       [true, true],
     ]);
@@ -51,10 +56,10 @@ describe("minimal level format", () => {
   });
 
   it("round-trips through stringify", () => {
-    const level = parsePushLevel(starterLevelText);
-    const text = stringifyPushLevel(level);
-    expect(parsePushLevel(text)).toEqual(level);
+    const state = parsePushLevel(starterLevelText);
+    const text = stringifyPushLevel(state);
     expect(text).toBe(starterLevelText);
+    expect(stringifyPushLevel(parsePushLevel(text))).toBe(text);
   });
 
   it("reports parse errors with useful messages", () => {
@@ -69,26 +74,28 @@ describe("minimal level format", () => {
 });
 
 describe("minimal push rules", () => {
-  function setup(text = starterLevelText) {
-    return pushRules.setup(pushFormat.parse(text));
-  }
-
   it("builds state with goals, boxes, and one player", () => {
-    const state = setup();
-    expect(state.entities.map((e) => e.type)).toEqual(["goal", "goal", "box", "box", "player"]);
-    expect(new Set(state.entities.map((e) => e.id)).size).toBe(5);
+    const state = initialPushState();
+    expect(state.entities.map((entity) => entity.type)).toEqual([
+      "goal",
+      "goal",
+      "box",
+      "box",
+      "player",
+    ]);
+    expect(new Set(state.entities.map((entity) => entity.id)).size).toBe(5);
     expect(entityById(state, state.playerId)?.type).toBe("player");
-    expect(state.map).toEqual(setup().map);
-    expect(state.map).not.toBe(setup().map);
+    expect(state.map).toEqual(initialPushState().map);
+    expect(state.map).not.toBe(initialPushState().map);
   });
 
   it("moves the player, rejects walls and unknown actions", () => {
-    const state = setup();
+    const state = initialPushState();
     const player = entityById(state, state.playerId)!;
     const start = player.pos.clone();
 
     expect(pushRules.step(state, "left")).toEqual([
-      { type: "move", id: player.id, to: new Point(1, 1) },
+      { type: "transition", id: player.id, to: { pos: new Point(1, 1) } },
     ]);
     expect(player.pos).toMatchObject({ x: 1, y: 1 });
     expect(player.pos).not.toBe(start);
@@ -99,13 +106,13 @@ describe("minimal push rules", () => {
   });
 
   it("pushes a box when the cell beyond is free and rejects blocked pushes", () => {
-    const state = setup();
+    const state = initialPushState();
     const player = entityById(state, state.playerId)!;
     const boxes = entitiesOfType(state, "box");
 
     expect(pushRules.step(state, "right")).toEqual([
-      { type: "move", id: player.id, to: new Point(3, 1) },
-      { type: "move", id: boxes[0].id, to: new Point(4, 1) },
+      { type: "transition", id: player.id, to: { pos: new Point(3, 1) } },
+      { type: "transition", id: boxes[0].id, to: { pos: new Point(4, 1) } },
     ]);
     expect(player.pos).toMatchObject({ x: 3, y: 1 });
     expect(boxes[0].pos).toMatchObject({ x: 4, y: 1 });
@@ -117,8 +124,7 @@ describe("minimal push rules", () => {
   });
 
   it("rejects pushing two boxes in a line", () => {
-    const level = parsePushLevel("#######\n#@$$GG#\n#######");
-    const state = pushRules.setup(level);
+    const state = parsePushLevel("#######\n#@$$GG#\n#######");
     expect(pushRules.step(state, "right")).toBeNull();
     expect(entityById(state, state.playerId)!.pos).toMatchObject({
       x: 1,
@@ -127,7 +133,7 @@ describe("minimal push rules", () => {
   });
 
   it("detects solved only when every box is on a goal", () => {
-    const state = setup();
+    const state = initialPushState();
     expect(pushRules.isSolved(state)).toBe(false);
     for (const action of ["right", "left", "down", "right"]) {
       expect(pushRules.step(state, action)).not.toBeNull();
@@ -150,13 +156,13 @@ describe("minimal push rules", () => {
 
     const last = session.dispatch("right")!;
     expect(session.status).toBe("solved");
-    expect(last.deltas.map((delta) => delta.type)).toEqual(["move", "move"]);
+    expect(last.deltas.map((delta) => delta.type)).toEqual(["transition", "transition"]);
     expect(last.deltas.map((delta) => delta.id).sort()).toEqual([4, 5]);
     expect(session.dispatch("left")).toBeNull();
 
     const undone = session.undo()!;
     expect(session.status).toBe("unsolved");
-    expect(undone.deltas.map((delta) => delta.type)).toEqual(["move", "move"]);
+    expect(undone.deltas.map((delta) => delta.type)).toEqual(["transition", "transition"]);
 
     const reset = session.reset()!;
     expect(reset.after).toEqual(session.initial);

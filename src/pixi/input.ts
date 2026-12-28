@@ -1,18 +1,29 @@
+/** Fully resolved keyboard bindings used by `GameRuntime`. */
 export interface Keymap {
   /** KeyboardEvent.key → action string. */
+  /** `KeyboardEvent.key` values mapped to action names. */
   actions: Record<string, string>;
+  /** Keys that trigger `undo()`. */
   undo: string[];
+  /** Keys that trigger `reset()`. */
   reset: string[];
+  /** Keys that trigger `quit()`. */
   quit: string[];
 }
 
+/** Partial keymap supplied in a `Presentation`; omitted entries keep defaults. */
 export interface KeymapInput {
+  /** Extra or overriding action bindings merged over the defaults. */
   actions?: Record<string, string>;
+  /** Replacement undo keys. */
   undo?: string[];
+  /** Replacement reset keys. */
   reset?: string[];
+  /** Replacement quit keys. */
   quit?: string[];
 }
 
+/** Default action bindings: arrows/WASD to the four grid directions. */
 export const DEFAULT_ACTIONS: Readonly<Record<string, string>> = {
   ArrowUp: "up",
   ArrowDown: "down",
@@ -28,6 +39,7 @@ export const DEFAULT_ACTIONS: Readonly<Record<string, string>> = {
   D: "right",
 };
 
+/** Default keymap: directional actions, `z` undo, `r` reset, `q` quit. */
 export const DEFAULT_KEYMAP: Readonly<Keymap> = {
   actions: { ...DEFAULT_ACTIONS },
   undo: ["z", "Z"],
@@ -35,7 +47,7 @@ export const DEFAULT_KEYMAP: Readonly<Keymap> = {
   quit: ["q", "Q"],
 };
 
-/** Merges a partial keymap over the framework defaults. */
+/** Resolves a partial keymap over the framework defaults. */
 export function resolveKeymap(input?: KeymapInput): Keymap {
   return {
     actions: { ...DEFAULT_ACTIONS, ...input?.actions },

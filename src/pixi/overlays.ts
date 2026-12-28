@@ -3,23 +3,32 @@ import type { ColorSource, Point } from "pixi.js";
 import type { GameState, Transition } from "../core";
 import type { ResolvedTheme } from "./theme";
 
+/** A reusable full-cell overlay painted above entities and layers. */
 export interface CellOverlay<S extends GameState = GameState> {
   /** Boolean mask of cells to cover (rows of columns). */
   mask?: (state: S) => boolean[][];
   /** Alternatively, an explicit iterable of cells to cover. */
   cells?: (state: S) => Iterable<Point>;
+  /** Fill color for every covered cell. */
   color: ColorSource;
+  /** Fill opacity; defaults to 1. */
   alpha?: number;
-  /** Defaults to a band above entities. */
+  /** Overlay stacking band; defaults to `OVERLAY_Z_DEFAULT`. */
   zIndex?: number;
 }
 
+/** Live overlay returned by `createCellOverlay`. */
 export interface CellOverlayHandle<S extends GameState = GameState> {
   container: Graphics;
   update(state: S, transition?: Transition<S>): void;
   destroy(): void;
 }
 
+/**
+ * Builds the Pixi graphics and update callback for a `CellOverlay`.
+ * @param spec Overlay mask or cell source, color, alpha, and z-index.
+ * @param theme Resolved theme providing the cell width.
+ */
 export function createCellOverlay<S extends GameState>(
   spec: CellOverlay<S>,
   theme: ResolvedTheme,
