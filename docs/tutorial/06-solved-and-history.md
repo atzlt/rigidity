@@ -34,7 +34,7 @@ Add a new `describe` block to `src/rules.test.ts`:
 describe("completion and history", () => {
   function solveStarterLevel() {
     const session = freshSession();
-    for (const action of ["right", "left", "down", "right"]) {
+    for (const action of ["right", "left", "down", "right"] as const) {
       expect(session.dispatch(action)).not.toBeNull();
     }
     return session;

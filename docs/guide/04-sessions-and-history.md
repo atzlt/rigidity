@@ -1,6 +1,6 @@
 # 4. Sessions, transitions, and history
 
-`Session<S>` is the headless state machine for one level. It owns the current state, the initial state, the undo stack, and the solved flag. Where `Rules` describes what a single action means, `Session` decides when actions are accepted, how runs of actions become history, and what changes undo and reset expose to the presentation layer.
+`Session<S, A>` is the headless state machine for one level. It owns the current state, the initial state, the undo stack, and the solved flag. Where `Rules` describes what a single action means, `Session` decides when actions are accepted, how runs of actions become history, and what changes undo and reset expose to the presentation layer.
 
 In this chapter we will trace the session methods carefully, especially the reset-inclusive history and the delta list derived for undo/reset.
 
@@ -12,9 +12,9 @@ import { createSession } from "rigidity/core";
 const session = createSession(rules, initialState);
 ```
 
-`createSession` takes an initial game state and returns a `Session`. Prefer it over `new Session(rules, initialState)` as the typed entry point. The initial state is copied for the session's snapshot, so the caller's object is not mutated by gameplay.
+`createSession` takes rules and an initial game state and returns a `Session<S, A>`, inferring both state and action types from `rules`. Prefer it over `new Session(rules, initialState)` as the typed entry point. The initial state is copied for the session's snapshot, so the caller's object is not mutated by gameplay.
 
-Construction failures propagate: parsing errors or failures while constructing the state happen before `createSession`; if `rules.clone` or `rules.isSolved` throws during session creation, no session exists. The workbench catches parse and session-creation errors to report invalid levels before allocating a Pixi application.
+Construction failures propagate: parsing errors or failures while constructing the state happen before `createSession`; if `rules.clone` or `rules.isSolved` throws during session creation, no session exists. `play`/`GameRuntime` construct the session from the game and initial state; the workbench catches parse and session-creation failures and reports them in its status bar.
 
 The session stores:
 
@@ -61,23 +61,23 @@ Look closely at the ordering of each line, because the invariants follow from it
 - **Accepted actions are recorded before status is computed.** Even if the new state is solved, it is pushed onto history, so undo can take you back out of a solved state.
 - **Deltas are kept verbatim.** The session does not sort, merge, or filter the rule's delta array. It stores it on the returned transition.
 
-A dispatch does not run animations, hooks, or views. It returns either `null` or a `Transition` object and updates the session state synchronously.
+A dispatch does not run animations, hooks, or visuals. It returns either `null` or a `Transition` object and updates the session state synchronously.
 
 ## Transitions
 
-Every accepted change is described by a `Transition<S>`:
+Every accepted change is described by a `Transition<S, A>`:
 
 ```ts
-interface Transition<S extends GameState = GameState> {
+interface Transition<S extends GameState, A> {
   kind: "step" | "undo" | "reset";
-  action?: string;
+  action?: A;
   before: S;
   after: S;
   deltas: Delta[];
 }
 ```
 
-- `kind` tells consumers what caused the change. For `step`, `action` is the dispatched action string; undo and reset omit it.
+- `kind` tells consumers what caused the change. For `step`, `action` is the dispatched typed action `A`; undo and reset omit it.
 - `before` and `after` are full state snapshots. They are not mutated by the session after the transition is created.
 - `deltas` is the ordered effect list. For a step they are rule-emitted; for undo/reset they are derived by diffing as described below.
 
@@ -119,7 +119,7 @@ Undo and reset have no rule action to call, so the session constructs deltas by 
 Some consequences:
 
 - **Every changed non-position property is included** in an `update` delta's `changes`: added fields, removed fields, nested values, booleans, counters. The diff compares the full entity object except `id` and `pos`.
-- **Only entities are diffed into deltas.** Non-entity state fields (turn counters, global flags) appear in `before` and `after`, but not in a synthesized delta. The runtime's layers and overlays receive the full after-state, so presentation can read those fields directly at reconcile/finalize. If a custom animator needs to know about a non-entity state change, it can inspect `transition.before`/`after` itself.
+- **Only entities are diffed into deltas.** Non-entity state fields (turn counters, global flags) appear in `before` and `after`, but not in a synthesized delta. Layers and visuals receive the full after-state, so presentation can read those fields directly at reconcile/finalize. If a custom animator needs to know about a non-entity state change, it can inspect `transition.before`/`after` itself.
 - **A single entity can contribute two deltas:** a `transition` for `pos` and then an `update` for other fields.
 - **Ordering is deterministic:** after-entity order for spawns, survivor transitions/updates; before-entity order for despawns. There is no delta for goals/non-entity ordering beyond that.
 - **Deletion and recreation are distinct.** If an entity is removed and a structurally identical entity is added with a new id in the same state change, the diff emits a `despawn` for the old id and a `spawn` for the new id; there is no update delta tying them together.
@@ -132,7 +132,7 @@ A worked example: if `before` has a player at `(3,1)` and a box at `(4,1)`, and 
 Session tests are pure logic and fast. A useful set of properties to assert:
 
 - Rejected dispatch returns `null`, leaves `state` unchanged (compare snapshots or structured equality), and leaves `historyLength` unchanged.
-- Every accepted dispatch returns `kind: "step"`, preserves the action string, has `after === session.state`, and records history.
+- Every accepted dispatch returns `kind: "step"`, preserves the typed action `A`, has `after === session.state`, and records history.
 - `undo()` from an empty stack returns `null`; otherwise it restores the previous state, adjusts `canUndo`/`historyLength`, and recomputes status.
 - `reset()` from any state restores a state equal to `initial`, pushes the previous state, and its next undo returns the pre-reset state.
 - When solved, `dispatch` returns `null` but `undo`/`reset` remain usable.
@@ -163,7 +163,7 @@ To test snapshot isolation, keep a reference to `const before = session.state` b
 - **"Reset clears history."** It does not. Reset pushes the current state, and `undo()` reverses a reset. If a host wants a "new game" that discards history after confirmation, create a new session instead of calling `reset()`.
 - **"Undo always makes a solved level unsolved."** Undo recomputes status from the restored state. If the restored state is unsolved, dispatch accepts actions again; if the restored state is itself solved (for example, resetting from a solved state to another solved state and undoing that reset), status stays solved and dispatch remains locked.
 - **"Session dispatches only game actions."** Undo and reset also update the session state synchronously and return transitions; they just don't call `rules.step`.
-- **"The session knows about views or animation."** No. It returns transitions; `GameRuntime` consumes them. Headless usage can ignore deltas entirely or replay them in a test.
+- **"The session knows about visuals or animation."** No. It returns transitions; `GameRuntime` consumes them. Headless usage can ignore deltas entirely or replay them in a test.
 - **"History is global."** Each session has its own history. Creating a new session for another level starts fresh.
 
 Next, [chapter 5](./05-deltas.md) takes a closer look at the delta protocol itself and how rules should shape delta lists for both custom and default animation.

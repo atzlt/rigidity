@@ -1,8 +1,6 @@
 # 13. Level workbench
 
-The optional `rigidity/editor` entry provides a full-screen (or contained) CodeMirror workbench that edits level text, converts it with your `LevelFormat<S>`, and runs gameplay in place. It is a development and authoring tool; the gameplay runtime never depends on it unless you import it.
-
-This chapter explains its options, behavior, host integration, and the details that matter when customizing it.
+The optional `rigidity/editor` entry provides a CodeMirror workbench that edits level text, parses it into an initial state with your `LevelFormat<S>`, and runs the complete `Game<S, A>` in place. It is an authoring tool; gameplay never depends on it unless imported.
 
 ## Mounting the workbench
 
@@ -10,72 +8,86 @@ This chapter explains its options, behavior, host integration, and the details t
 import { mountWorkbench } from "rigidity/editor";
 
 const workbench = mountWorkbench({
-  rules: pushRules,
+  game: { rules: pushRules, presentation: pushPresentation },
   format: pushFormat,
   initialText: starterLevelText,
-  presentation: pushPresentation,
-  hooks: {
-    transition(transition, ctx) {
-      // forwarded to embedded gameplay
-    },
-  },
   language: myCodeMirrorLanguage, // optional
   extensions: [myThemeExtension], // optional
   storageKey: "push-puzzle:level-draft", // optional
-  title: "Push puzzle — workbench",
-  keyboard: true, // forwarded to embedded gameplay
-  container: someElement, // optional; defaults to fullscreen overlay on body
+  keyboard: true, // forwarded to embedded gameplay; defaults true
+  container: someElement, // optional; defaults to document.body
 });
 ```
 
-`mountWorkbench` requires a browser document; it throws if called in a non-DOM environment. It creates a root element with the workbench styles injected once into `document.head` under an id, so multiple destroy/mount cycles don't duplicate styles.
+`mountWorkbench` requires a browser document and throws in non-DOM environments. It appends a semantic root to `container` (default `document.body`) and does not inject any workbench CSS or fixed page layout. The host styles the class names described below.
 
 ### Options
 
-| Option         | Required | Meaning                                                                                                                                                                                                                                           |
-| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rules`        | yes      | Rules used to build sessions for levels run from the editor.                                                                                                                                                                                      |
-| `format`       | yes      | `LevelFormat<S>` used to parse editor text directly into an initial game state (and optional `stringify`; the default UI only parses).                                                                                                            |
-| `initialText`  | yes      | Text shown when no saved draft exists.                                                                                                                                                                                                            |
-| `presentation` | no       | Presentation passed to embedded gameplay.                                                                                                                                                                                                         |
-| `hooks`        | no       | Game hooks forwarded to embedded gameplay, with workbench wrappers around `solved` and `closed`.                                                                                                                                                  |
-| `language`     | no       | A CodeMirror language extension for syntax highlighting/parsing editor text as a language (not your level parser).                                                                                                                                |
-| `extensions`   | no       | An array of extra CodeMirror extensions (themes, keymaps, gutters, etc.) appended after built-ins.                                                                                                                                                |
-| `storageKey`   | no       | `localStorage` key for draft persistence. Omit to disable saving.                                                                                                                                                                                 |
-| `container`    | no       | Element to mount into. Defaults to a fixed fullscreen root appended to `document.body`. When provided, the root is positioned absolutely inside the container (`rigidity-workbench--contained`), so the container should be positioned and sized. |
-| `title`        | no       | Toolbar title; defaults to `"Level workbench"`.                                                                                                                                                                                                   |
-| `keyboard`     | no       | Whether gameplay keyboard controls are enabled while playing; defaults to `true`.                                                                                                                                                                 |
+| Option        | Required | Meaning                                                                                                                        |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `game`        | yes      | Complete `Game<S, A>` definition (`{ rules, presentation }`) passed to embedded gameplay.                                      |
+| `format`      | yes      | `LevelFormat<S>` used to parse editor text into an initial game state; `stringify` is optional and not used by the default UI. |
+| `initialText` | yes      | Text shown when no saved draft exists.                                                                                         |
+| `language`    | no       | CodeMirror language extension for syntax highlighting/parsing editor text (not your level parser).                             |
+| `extensions`  | no       | Extra CodeMirror extensions appended after built-ins (themes, keymaps, gutters, etc.).                                         |
+| `storageKey`  | no       | `localStorage` key for draft persistence. Omit to disable saving.                                                              |
+| `container`   | no       | Element to mount into; defaults to `document.body`.                                                                            |
+| `keyboard`    | no       | Enable gameplay keyboard controls while playing; defaults to `true`.                                                           |
 
-## What the UI does
+There are no `rules`, `presentation`, `hooks`, `title`, or style options. The game is supplied once as `game`; the workbench owns only its editor/status host hooks and semantic DOM.
 
-`mountWorkbench` builds:
+## Semantic DOM and host styling
 
-- A toolbar with title, hint (`Ctrl-/` or `⌘/` to play), and a **Play** button.
-- A CodeMirror editor initialized with `basicSetup`, a built-in dark editor theme, tab indentation, and a high-priority `Mod-/` binding that runs the level.
-- A status bar (`role="status"`, `aria-live="polite"`) showing readiness, errors, or `Solved.`.
-- A hidden gameplay host and **Back to editor** button.
+The root and its elements use these classes:
 
-When `run()` is triggered (Play button or `Mod-/`):
+```text
+.rigidity-workbench
+  .rigidity-workbench__editor
+    .rigidity-workbench__toolbar
+      .rigidity-workbench__hint       (Ctrl-/ or ⌘/ shortcut label)
+      .rigidity-workbench__play       (Play button)
+    .rigidity-workbench__code         (CodeMirror mount)
+    .rigidity-workbench__status       (role="status", aria-live="polite", data-kind="info|error|ok")
+  .rigidity-workbench__play-host      (game canvas host, hidden while editing)
+  .rigidity-workbench__back           (Back to editor button, hidden while editing)
+```
 
-1. It reads the current editor document text.
-2. It calls `format.parse(text)`. Any exception is caught and shown in the status bar with error styling; the editor stays visible and nothing mounts.
-3. It calls `createSession(rules, initialState)`. Exceptions from session creation (for example a failing `clone` or `isSolved`) are caught the same way, before any Pixi application is created.
-4. It hides the editor pane, shows the play host, and calls `play(session, { presentation, hooks: mergedHooks, keyboard, container: playHost, resizeTo: playHost })`.
-5. While gameplay is running, the status bar reports `Solved.` (when your `solved` hook runs) and the **Back to editor** button (`q` key or click) calls `runtime.quit()` on the active handle. Quitting teardown triggers the workbench's `closed` wrapper, clears the handle, resets status to the ready message, shows the editor again, and focuses it.
-6. If `play` or mounting throws, the error is shown in the status bar and the editor reappears.
+The workbench does not create a title or inject CSS. The host owns page layout, colors, fonts, sizing, and positioning by styling these classes (and CodeMirror classes if desired). Without host CSS, the DOM is functional but unstyled. CodeMirror's core packages may inject their own base editor styles; the workbench itself adds none.
 
-The workbench forwards your hooks into gameplay; for `solved`, it sets the `Solved.` status before calling your hook, and for `closed`, it calls your hook and then returns to the editor in a `finally` block. Your `quit` hook runs when quitting gameplay through `q`/Back to editor and can do host work before teardown; your `start`/`transition` hooks run normally for embedded gameplay.
+## What `run()` does
 
-Drafts are saved on every editor document change through `storageKey`; reads/writes catch localStorage exceptions (private mode, blocked storage) so the editor still works without persistence. `initialText` is only used when there is no stored draft (or after clearing storage).
+When Play or `Mod-/` is triggered:
+
+1. Read the current editor document text.
+2. Call `format.parse(text)`. Parse exceptions are caught and shown in the status bar with `data-kind="error"`; the editor stays visible and nothing mounts.
+3. Blur an active host element inside the document.
+4. Hide the editor pane, show the play host and Back button, disable Play, clear status.
+5. Call `play(game, initialState, { hooks: internalHooks, keyboard, container: playHost, resizeTo: playHost })` using `game.rules` and `game.presentation`.
+6. If `play` rejects (including `rules.clone`/`rules.isSolved` errors during session creation), show the error in the status bar and display the editor again.
+
+`play` creates the session internally, so there is no separate session pre-validation step. If `play` fails after creating an application, it cleans up the app before rejecting.
+
+While gameplay runs:
+
+- The internal `solved` hook sets the status to `Solved.` with `data-kind="ok"`.
+- The game's `Presentation.lifecycle` visual callbacks (`enter`, `solved`, `leave`) run as configured.
+- Quitting (`q` if bound in presentation input, or Back to editor) calls `runtime.quit()` on the active handle.
+- The internal `closed` hook returns to the editor, clears the handle, resets status to `Ready — <shortcut> to play`, shows the editor, and focuses it.
+
+Because host hooks are not forwarded through workbench options, presentation lifecycle is the single place for shared entrance/win/exit visual behavior; scene hosts and the workbench both get it automatically.
+
+## Drafts
+
+When `storageKey` is set, every editor document change writes the text to `localStorage`. Reads and writes catch storage exceptions (private mode, blocked storage) so editing still works without persistence. `initialText` is used only when no saved draft exists.
 
 ## Editor extensions
 
 `language` and `extensions` are standard CodeMirror 6 values:
 
-- Use `language` for syntax highlighting via `@codemirror/language` or a custom `StreamLanguage` when your level format is a small custom DSL. This is independent of `format.parse`; the workbench still validates with your parser, not CodeMirror's.
-- Use `extensions` for additional features/themes/keymaps. Built-ins are `basicSetup`, `indentWithTab`, the built-in theme, the `Mod-/` run binding, and a document-change listener for draft saving; your extensions are appended after them. The editor theme is a separate dark theme; adding another theme extension may override it depending on precedence.
+- `language` adds syntax highlighting via `@codemirror/language` or a custom `StreamLanguage` for a level DSL. It is independent of `format.parse`; validation still uses your parser.
+- `extensions` appends additional CodeMirror features/themes/keymaps after built-ins.
 
-The host owns any CodeMirror language packages it needs; `rigidity/editor` depends on core CodeMirror packages but not game-specific language modes.
+Built-ins are `basicSetup`, `indentWithTab`, the high-priority `Mod-/` run binding, and a document-change draft listener. The host owns any language packages and host CSS, including CodeMirror theme overrides.
 
 ## The handle
 
@@ -91,62 +103,55 @@ interface WorkbenchHandle {
 }
 ```
 
-- `element` is the root workbench DOM node (use it for layout, testing, or customizing contained placement).
-- `editor` is the live CodeMirror `EditorView`.
-- `getText()` / `setText(text)` read/replace the document. `setText` dispatches a document change; it does not trigger running.
-- `run()` parses and mounts gameplay, returning a promise that resolves when the run attempt finishes (including errors surfaced to the status bar). Concurrent runs are ignored while one is starting/running; the Play button is disabled appropriately.
-- `destroy()` awaits any in-progress run, destroys a running game handle, destroys the editor, removes the root, and removes the injected style tag if no other workbench remains in the document. It is safe to call after quitting back to the editor and safe to call repeatedly (awaits pending run; second call returns after run settles).
-- `focus()` focuses the editor.
-
-## Container vs fullscreen
-
-With no `container`, the workbench creates a fixed fullscreen root (`position: fixed; inset: 0; z-index: 9999`) on `document.body`. It covers the page completely.
-
-With `container`, the root is appended to that element with `position: absolute; inset: 0` styling. The container must have a position/size (for example a bordered panel or a full-page section); the workbench fills it. Host UI outside the container remains visible.
-
-When gameplay runs inside the workbench, it mounts into the internal `playHost` element with `resizeTo: playHost`; the white/dark board fills that area and scales via theme `fit`. The workbench's game canvas is detached and destroyed when you return to the editor or destroy the workbench.
+- `element` — semantic root DOM node for host layout/integration.
+- `editor` — live CodeMirror `EditorView`.
+- `getText()` / `setText(text)` — read/replace document text; `setText` does not auto-run.
+- `run()` — parse and mount gameplay; resolves when the run attempt finishes (including surfaced errors). Concurrent runs are ignored while starting/running; Play disables appropriately.
+- `destroy()` — awaits any in-progress run, destroys a running game handle, destroys the editor, and removes the root. Idempotent.
+- `focus()` — focuses the editor.
 
 ## Lazy loading and bundle boundaries
 
-`rigidity/editor` includes CodeMirror packages as dependencies. If you import `mountWorkbench` statically at the top of your game entry, CodeMirror is part of the main bundle (and load cost). Prefer a dynamic import when the workbench is an optional route/tool:
+`rigidity/editor` depends on CodeMirror packages. Dynamic import keeps them out of the initial gameplay bundle:
 
 ```ts
 async function openEditor(): Promise<void> {
   const { mountWorkbench } = await import("rigidity/editor");
-  return void mountWorkbench({ rules, format, initialText, presentation });
+  void mountWorkbench({ game: myGame, format: myFormat, initialText: myText });
 }
 ```
 
-Modern bundlers split the dynamic import into a separate chunk; gameplay-only loads don't fetch it. This is a host bundling decision; the framework's separate entry point makes it possible.
+Modern bundlers split the dynamic import into a separate chunk.
 
 ## Host integration patterns
 
-- **Dedicated editor route/page:** Mount workbench into a full-page container or let it be fullscreen; link back to game mode via a host button or URL. Destroy or show/hide the workbench handle when switching modes.
-- **Toggle inside a demo:** Use a URL hash/query to choose between game and editor and dynamically import the workbench entry. The tutorial's `?editor` route shows the pattern.
-- **Multiple workbenches:** They inject styles with one id; each has its own root/editor/gameplay. Destroying one removes styles only when no workbench remains. Independent draft keys avoid storage collision.
-- **Custom run toolbar:** You can call `handle.run()` from your own button; the built-in Play button remains part of the UI unless you style/hide it via CSS/extensions.
+- **Dedicated editor route/page:** watch for URL query/hash, dynamically import the editor entry, and mount into a host container. Link back to game mode with host buttons/routes.
+- **Toggle inside a demo:** choose game vs editor via query/hash and dynamic import; the tutorial's `?editor` pattern shows this.
+- **Multiple workbenches:** each root/editor/gameplay is independent; use distinct `storageKey` values. No global styles are injected, so there is nothing to remove when destroying one.
+- **Custom toolbar/actions:** call `handle.run()`/`handle.focus()` from host UI; the built-in Play button remains unless host CSS hides it.
+- **Host hooks for embedded gameplay:** if a host needs extra hooks around workbench gameplay, wrap at host level or run `GameRuntime`/`play` directly instead of `mountWorkbench`.
 
 ## Error handling and validation
 
-Parse and session-creation errors appear through `errorMessage(error)` (using `Error.message` or `String(error)`) in the status bar with `data-kind="error"`. Since no alert is used and the editor stays open, correcting text is quick. If `format.parse` returns a state that session creation rejects, that error also appears before mounting (because the workbench calls `createSession` before `play()`).
-
-If a level runs and later a runtime hook throws, the runtime logs it as usual; the workbench's own `solved`/`closed` wrappers still run (the `closed` wrapper returns to the editor in `finally`). A gameplay animator error is logged by the runtime and finalize still snaps; the workbench is not aware of it beyond logs.
+Parse errors and `play`/session-creation errors appear in the status bar through `errorMessage` (`Error.message` or `String(error)`) with `data-kind="error"`; the editor stays open for correction. Runtime hook errors during gameplay are logged by the runtime. Workbench internal hooks still run close/return behavior through runtime isolation rules.
 
 ## Common pitfalls
 
-- **Static import in the gameplay bundle.** If bundle size matters, dynamic-import the editor entry; the framework only splits it if the host references it asynchronously.
-- **Assuming the workbench mutates your app state.** It parses text, creates sessions, and mounts gameplay inside its own host; it does not update modules or save levels to disk. Use hooks/handle/editor API if you need persistence/integration beyond localStorage draft text.
-- **Forgetting `parse` validation.** `format.parse` must throw meaningful errors; the workbench cannot validate a format it doesn't understand.
-- **Using `setText` expecting a run.** `setText` only edits the document; call `run()` to mount.
-- **Container without dimensions/position.** The contained root uses absolute inset 0; a static-height zero container collapses. Give the container explicit size.
-- **Importing `rigidity/editor` in tests without jsdom.** It throws when `document` is missing; test with jsdom or keep workbench modules out of headless tests.
-- **Destroying while running.** `destroy()` awaits the active run and destroys any gameplay handle; you don't need to manually quit first, though a user's `closed` hook may run during cleanup.
+- **Static import in a gameplay-only bundle.** Dynamic-import `rigidity/editor` when the editor is optional.
+- **Expecting the workbench to style itself.** Provide host CSS for `.rigidity-workbench*` classes; otherwise it is functional but plain.
+- **Passing rules/presentation/hooks/title separately.** Supply one `game`, and put visual lifecycle animations in its `Presentation.lifecycle`.
+- **Forgetting `parse` validation.** `format.parse` must throw meaningful errors; the workbench validates through it.
+- **Using `setText` expecting a run.** `setText` edits only; call `run()` to mount.
+- **Container with no explicit size.** In CSS, give the workbench root/host a nonzero size (for example height/flex layout); the workbench no longer forces fixed fullscreen positioning.
+- **Importing in headless tests without jsdom.** It requires `document`; use jsdom or keep it out of headless tests.
+- **Destroying while running.** `destroy()` awaits the active run and destroys gameplay/editor; no manual quit required first.
 
 ## Summary
 
-- `mountWorkbench` combines a full CodeMirror 6 editor, parse/session-creation validation, and embedded `play` in one optional entry.
-- Options cover rules/format/initial text, presentation, hooks, language/extensions, draft storage, container, title, and keyboard.
-- `run` parses text through `LevelFormat<S>`, creates a session from the resulting initial state (catching errors before mounting), and mounts gameplay; `q`/Back to editor quits and returns to the editor.
-- Handle exposes element/editor/text/run/destroy/focus; use dynamic import to keep CodeMirror out of gameplay-only chunks.
+- `mountWorkbench({ game, format, initialText, editor options })` combines CodeMirror editing, parsing, and embedded gameplay.
+- The game supplies rules and visual presentation once; workbench accepts no rules/presentation/hooks/title/style duplication.
+- Host owns CSS and layout for semantic `.rigidity-workbench*` DOM; no workbench styles are injected.
+- `run` parses text, mounts `play(game, initialState, ...)` inside the play host, and internal host hooks update status and return to the editor on close.
+- The handle exposes element/editor/text/run/destroy/focus; dynamic import keeps CodeMirror out of gameplay chunks.
 
-Next, [chapter 14](./14-integration.md) covers how to depend on Rigidity in a real host project, bundle assets/levels, and deploy statically.
+Next, [chapter 14](./14-integration.md) covers installing and deploying Rigidity in a host project.

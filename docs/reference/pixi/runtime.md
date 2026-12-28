@@ -8,12 +8,12 @@ Source: `src/pixi/runtime.ts`
 
 ### GameRuntime
 
-Mounts a session's board into a host stage. Handles input, view
-reconciliation, animation, hooks, and viewport layout; the host owns the
-Pixi Application and any HUD outside `viewport`.
+Mounts a session's visuals into a host stage. Handles input, projection,
+layers, entity visual reconciliation, animation, presentation lifecycle, and
+runtime hooks; the host owns the Pixi Application and any HUD.
 
 ```ts
-export class GameRuntime<S extends GameState = GameState>
+export class GameRuntime<S extends GameState, A>
 ```
 
 **Members**
@@ -23,7 +23,7 @@ export class GameRuntime<S extends GameState = GameState>
 The session driven by this runtime.
 
 ```ts
-readonly session: Session<S>;
+readonly session: Session<S, A>;
 ```
 
 #### constructor
@@ -31,7 +31,7 @@ readonly session: Session<S>;
 Creates a runtime; call `mount()` to build the scene and attach input.
 
 ```ts
-constructor(options: GameRuntimeOptions<S>);
+constructor(options: GameRuntimeOptions<S, A>);
 ```
 
 #### state
@@ -66,12 +66,20 @@ The viewport rectangle currently used to lay out the board.
 get currentViewport(): Readonly<Rect>;
 ```
 
-#### viewOf
+#### projection
 
-The live view for an entity id, if it currently has one.
+The active logical-to-screen projection.
 
 ```ts
-viewOf(entityId: number): EntityView<S> | undefined;
+get projection(): Projection;
+```
+
+#### entity
+
+Live handle for an entity id, if it currently has a visual host.
+
+```ts
+entity(entityId: number): EntityHandle<S, A> | undefined;
 ```
 
 #### dispatch
@@ -79,7 +87,7 @@ viewOf(entityId: number): EntityView<S> | undefined;
 Applies a game action. Returns null when rejected or while an animation is pending.
 
 ```ts
-dispatch(action: string): Transition<S> | null;
+dispatch(action: A): Transition<S, A> | null;
 ```
 
 #### undo
@@ -87,7 +95,7 @@ dispatch(action: string): Transition<S> | null;
 Undoes the last state change, interrupting an in-flight transition if needed.
 
 ```ts
-undo(): Transition<S> | null;
+undo(): Transition<S, A> | null;
 ```
 
 #### reset
@@ -95,12 +103,12 @@ undo(): Transition<S> | null;
 Resets to the initial state, interrupting an in-flight transition if needed.
 
 ```ts
-reset(): Transition<S> | null;
+reset(): Transition<S, A> | null;
 ```
 
 #### setViewport
 
-Updates the host-provided board area and re-centers or rescales the board.
+Updates the host-provided board area and rebuilds the projection.
 
 ```ts
 setViewport(viewport: Rect): void;
@@ -108,7 +116,7 @@ setViewport(viewport: Rect): void;
 
 #### mount
 
-Builds the scene, attaches input, and runs the `start` hook. Idempotent.
+Builds the scene, attaches input, and runs the presentation enter + start hooks. Idempotent.
 
 ```ts
 mount(): Promise<void>;
@@ -116,7 +124,7 @@ mount(): Promise<void>;
 
 #### quit
 
-Requests quit: runs the quit hook immediately, cancels animations, then tears down.
+Requests quit: runs quit hook and presentation leave, then tears down.
 
 ```ts
 quit(): Promise<void>;
@@ -134,48 +142,48 @@ unmount(): Promise<void>;
 
 ### GameContext
 
-Session and runtime passed to every lifecycle hook.
+Session and runtime passed to lifecycle hooks and presentation callbacks.
 
 ```ts
-export interface GameContext<S extends GameState = GameState> {
-  session: Session<S>;
-  runtime: GameRuntime<S>;
+export interface GameContext<S extends GameState, A> {
+  session: Session<S, A>;
+  runtime: GameRuntime<S, A>;
 }
 ```
 
 ### GameHooks
 
-Optional lifecycle callbacks; each may be synchronous or asynchronous.
+Optional runtime lifecycle callbacks; each may be synchronous or asynchronous.
 
 ```ts
-export interface GameHooks<S extends GameState = GameState> {
-  start?(ctx: GameContext<S>): Awaitable<void>;
-  transition?(transition: Transition<S>, ctx: GameContext<S>): Awaitable<void>;
-  solved?(transition: Transition<S>, ctx: GameContext<S>): Awaitable<void>;
-  quit?(ctx: GameContext<S>): Awaitable<void>;
-  closed?(ctx: GameContext<S>): Awaitable<void>;
+export interface GameHooks<S extends GameState, A> {
+  start?(ctx: GameContext<S, A>): Awaitable<void>;
+  transition?(transition: Transition<S, A>, ctx: GameContext<S, A>): Awaitable<void>;
+  solved?(transition: Transition<S, A>, ctx: GameContext<S, A>): Awaitable<void>;
+  quit?(ctx: GameContext<S, A>): Awaitable<void>;
+  closed?(ctx: GameContext<S, A>): Awaitable<void>;
 }
 ```
 
 **Member details**
 
-- `start` — After mount, before input is enabled.
+- `start` — After mount and presentation `enter`, before input is enabled.
 - `transition` — After each step, undo, or reset has been applied and animated.
-- `solved` — After the transition that solved the level finished animating.
+- `solved` — After the solved presentation has finished.
 - `quit` — Immediately when quit is requested, before teardown. Cancels animations.
-- `closed` — After input is detached, views are destroyed, and cleanup is done.
+- `closed` — After input is detached, visuals are destroyed, and cleanup is done.
 
 ### GameRuntimeOptions
 
 Constructor options for `GameRuntime`. The host owns the stage and HUD.
 
 ```ts
-export interface GameRuntimeOptions<S extends GameState = GameState> {
-  session: Session<S>;
+export interface GameRuntimeOptions<S extends GameState, A> {
+  game: Game<S, A>;
+  initialState: S;
   stage: Container;
-  presentation?: Presentation<S>;
   viewport: Rect;
-  hooks?: GameHooks<S>;
+  hooks?: GameHooks<S, A>;
   keyboard?: boolean;
   keyboardTarget?: EventTarget;
 }
@@ -183,25 +191,11 @@ export interface GameRuntimeOptions<S extends GameState = GameState> {
 
 **Member details**
 
-- `stage` — Host Pixi container the board is mounted into.
-- `presentation` — Visual definitions, layers, overlays, animator, and keymap.
-- `viewport` — Area of the stage in stage-local pixels where the board is laid out.
-- `hooks` — Optional lifecycle hooks.
+- `stage` — Host Pixi container the scene is mounted into.
+- `viewport` — Area of the stage in stage-local pixels used by the projection.
+- `hooks` — Optional runtime lifecycle hooks.
 - `keyboard` — Attach keyboard controls. Defaults to true.
 - `keyboardTarget` — Element/window that receives keyboard listeners. Defaults to `window`.
-
-### Rect
-
-An axis-aligned rectangle in stage-local pixels.
-
-```ts
-export interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-```
 
 ## Type aliases
 

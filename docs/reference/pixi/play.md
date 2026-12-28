@@ -11,31 +11,31 @@ Source: `src/pixi/play.ts`
 Controls for an application mounted by `play()`.
 
 ```ts
-export interface GameHandle<S extends GameState = GameState> {
+export interface GameHandle<S extends GameState, A> {
   app: Application;
-  session: Session<S>;
-  runtime: GameRuntime<S>;
+  session: Session<S, A>;
+  runtime: GameRuntime<S, A>;
   destroy(): Promise<void>;
 }
 ```
 
 **Member details**
 
-- `destroy` — Tears down the runtime (running `closed`) and destroys the app. Idempotent.
+- `destroy` — Tears down the runtime and destroys the app. Idempotent.
 
 ### PlayOptions
 
-Options for `play()`. The wrapper creates the Pixi application and fills in
-the stage and default viewport; most other fields mirror `GameRuntimeOptions`.
+Options for `play()`. The wrapper creates the Pixi application and stage.
 
 ```ts
-export interface PlayOptions<S extends GameState = GameState> extends Omit<
-  GameRuntimeOptions<S>,
-  "session" | "stage" | "viewport"
+export interface PlayOptions<S extends GameState, A> extends Omit<
+  GameRuntimeOptions<S, A>,
+  "game" | "initialState" | "stage" | "viewport"
 > {
   container?: HTMLElement;
   resizeTo?: Window | HTMLElement | null;
   viewport?: Rect;
+  background?: ColorSource;
   onClosed?: () => void;
 }
 ```
@@ -45,24 +45,20 @@ export interface PlayOptions<S extends GameState = GameState> extends Omit<
 - `container` — Element the canvas is appended to. Defaults to `document.body`.
 - `resizeTo` — Resize target for the app. Defaults to `window`; use `null` for a fixed size.
 - `viewport` — Explicit viewport in app pixels. Defaults to the full app screen.
+- `background` — Host-owned canvas background color.
 - `onClosed` — Called after the runtime finished teardown and the app was destroyed.
 
 ## Functions
 
 ### play
 
-Convenience entry point for prototypes: owns a full-window Pixi application,
-creates a session for an initial game state (or accepts a pre-built session),
-and mounts a `GameRuntime` over the whole screen.
+Convenience entry point: owns a Pixi application, creates a session from the
+game definition and initial state, and mounts a `GameRuntime`.
 
 ```ts
-function play<S extends GameState>(
-  rules: Rules<S>,
+async function play<S extends GameState, A>(
+  game: Game<S, A>,
   initialState: S,
-  options?: PlayOptions<S>,
-): Promise<GameHandle<S>>;
-function play<S extends GameState>(
-  session: Session<S>,
-  options?: PlayOptions<S>,
-): Promise<GameHandle<S>>;
+  options: PlayOptions<S, A> = {},
+): Promise<GameHandle<S, A>>;
 ```

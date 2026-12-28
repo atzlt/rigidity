@@ -12,14 +12,14 @@ Generated from the source exports and their JSDoc comments. Each page covers one
 
 ## Pixi runtime
 - [Animator](/reference/pixi/animator) — `src/pixi/animator.ts`
-- [Input and keymap](/reference/pixi/input) — `src/pixi/input.ts`
+- [Game definition](/reference/pixi/game) — `src/pixi/game.ts`
+- [Input bindings](/reference/pixi/input) — `src/pixi/input.ts`
 - [Layers](/reference/pixi/layers) — `src/pixi/layers.ts`
-- [Overlays](/reference/pixi/overlays) — `src/pixi/overlays.ts`
 - [play() and app handle](/reference/pixi/play) — `src/pixi/play.ts`
+- [Presentation](/reference/pixi/presentation) — `src/pixi/presentation.ts`
+- [Projection](/reference/pixi/projection) — `src/pixi/projection.ts`
 - [GameRuntime](/reference/pixi/runtime) — `src/pixi/runtime.ts`
-- [Theme](/reference/pixi/theme) — `src/pixi/theme.ts`
-- [Views and presentation](/reference/pixi/view) — `src/pixi/view.ts`
-- [View creation](/reference/pixi/views) — `src/pixi/views.ts`
+- [Entity visuals](/reference/pixi/visual) — `src/pixi/visual.ts`
 
 ## Editor
 - [Level workbench](/reference/editor/workbench) — `src/editor/workbench.ts`

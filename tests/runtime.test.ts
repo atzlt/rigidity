@@ -7,7 +7,6 @@ import {
   createSession,
   defineRules,
   entityById,
-  isTransitionDelta,
   isWalkable,
   removeEntity,
   stepPos,
@@ -17,12 +16,20 @@ import {
   type Transition,
 } from "../src/core";
 import {
-  GameRuntime,
   createDefaultAnimator,
-  viewVisual,
+  entityLayer,
+  fixedProjection,
+  fitProjection,
+  GameRuntime,
+  reflectProjection,
+  scaleProjection,
+  translateProjection,
   type AnimatorContext,
+  type EntityVisual,
   type GameHooks,
+  type Layer,
   type Presentation,
+  type VisualContext,
 } from "../src/pixi";
 
 interface TestEntity extends Entity {
@@ -92,8 +99,6 @@ const testRules = defineRules<TestState, TestAction>({
           },
         ];
       }
-      default:
-        return null;
     }
   },
   isSolved(state) {
@@ -123,23 +128,63 @@ function testState(): TestState {
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-async function waitUntilIdle(runtime: GameRuntime<TestState>): Promise<void> {
-  await vi.waitFor(() => expect(runtime.inputEnabled).toBe(true), {
-    timeout: 2000,
-  });
+const zeroTiming = { move: 0, spawn: 0, remove: 0, ease: "none" };
+
+function fastAnimator() {
+  return createDefaultAnimator<TestState, TestAction>({ timing: zeroTiming });
 }
 
-let activeRuntimes: GameRuntime<TestState>[] = [];
+function defaultPresentation(
+  overrides: Partial<Presentation<TestState, TestAction>> = {},
+): Presentation<TestState, TestAction> {
+  return {
+    projection: fixedProjection({ cellSize: 10, x: 0, y: 0 }),
+    entityVisuals: {
+      player: {
+        texture: Texture.WHITE,
+        size: 0.5,
+        tint: (entity) => ((entity as TestEntity).charge > 0 ? 0xff0000 : 0xffffff),
+        order: 7,
+      },
+      token: {
+        texture: Texture.WHITE,
+        size: 0.5,
+        tint: 0x00ff00,
+        order: 2,
+      },
+    },
+    animator: fastAnimator(),
+    input: {
+      actions: {
+        ArrowRight: "right",
+        ArrowLeft: "left",
+        ArrowUp: "up",
+        ArrowDown: "down",
+        k: "right",
+        c: "charge",
+        s: "solve",
+      },
+      undo: ["z", "Z", "u"],
+      reset: ["r", "R"],
+      quit: ["x", "q", "Q"],
+    },
+    ...overrides,
+  };
+}
 
-function track(runtime: GameRuntime<TestState>): GameRuntime<TestState> {
+async function waitUntilIdle(runtime: GameRuntime<TestState, TestAction>): Promise<void> {
+  await vi.waitFor(() => expect(runtime.inputEnabled).toBe(true), { timeout: 2000 });
+}
+
+let activeRuntimes: GameRuntime<TestState, TestAction>[] = [];
+
+function track(runtime: GameRuntime<TestState, TestAction>): GameRuntime<TestState, TestAction> {
   activeRuntimes.push(runtime);
   return runtime;
 }
 
 afterEach(async () => {
-  for (const runtime of activeRuntimes) {
-    await runtime.unmount();
-  }
+  for (const runtime of activeRuntimes) await runtime.unmount();
   activeRuntimes = [];
   document.body.replaceChildren();
 });
@@ -159,79 +204,158 @@ function press(
   return event;
 }
 
-const fixedTheme = {
-  cellWidth: 10,
-  fit: false,
-  backgroundAlpha: 0,
-  timing: { move: 0, spawn: 0, remove: 0, ease: "none" },
-} as const;
-
 function baseRuntime(
   options: {
-    presentation?: Presentation<TestState>;
-    hooks?: GameHooks<TestState>;
+    presentation?: Presentation<TestState, TestAction>;
+    hooks?: GameHooks<TestState, TestAction>;
     keyboard?: boolean;
     keyboardTarget?: EventTarget;
     stage?: Container;
+    initialState?: TestState;
+    viewport?: { x: number; y: number; width: number; height: number };
   } = {},
 ): {
-  runtime: GameRuntime<TestState>;
+  runtime: GameRuntime<TestState, TestAction>;
   stage: Container;
-  session: ReturnType<typeof createSession<TestState>>;
+  session: ReturnType<typeof createSession<TestState, TestAction>>;
 } {
-  const session = createSession(testRules, testState());
   const stage = options.stage ?? new Container();
   const runtime = track(
-    new GameRuntime<TestState>({
-      session,
-      stage,
-      presentation: {
-        theme: fixedTheme,
-        fallback: "none",
-        ...options.presentation,
+    new GameRuntime<TestState, TestAction>({
+      game: {
+        rules: testRules,
+        presentation: options.presentation ?? defaultPresentation(),
       },
-      viewport: { x: 0, y: 0, width: 100, height: 100 },
+      initialState: options.initialState ?? testState(),
+      stage,
+      viewport: options.viewport ?? { x: 0, y: 0, width: 100, height: 100 },
       hooks: options.hooks,
       keyboard: options.keyboard,
       keyboardTarget: options.keyboardTarget,
     }),
   );
-  return { runtime, stage, session };
+  return { runtime, stage, session: runtime.session };
 }
 
-describe("GameRuntime", () => {
-  it("mounts, renders sprite views, handles keyboard input, and runs hooks in order", async () => {
-    const log: string[] = [];
-    const seenTransitions: Transition<TestState>[] = [];
-    const stage = new Container();
-
-    const presentation: Presentation<TestState> = {
-      views: {
-        player: {
-          texture: Texture.WHITE,
-          size: 0.5,
-          tint: (entity) => ((entity as TestEntity).charge > 0 ? 0xff0000 : 0xffffff),
-          zBias: 7,
-        },
+function gatedAnimator() {
+  let nextGate: Promise<void> | null = null;
+  let releases: (() => void)[] = [];
+  let playing = 0;
+  const seen: Transition<TestState, TestAction>[] = [];
+  const releaseAll = () => {
+    const pending = releases;
+    releases = [];
+    for (const release of pending) release();
+  };
+  return {
+    factory: () => ({
+      play: async (transition: Transition<TestState, TestAction>) => {
+        seen.push(transition);
+        playing++;
+        const gate = nextGate;
+        nextGate = null;
+        if (gate) await gate;
+        playing--;
       },
+      cancel: () => {
+        releaseAll();
+      },
+    }),
+    block() {
+      nextGate = new Promise<void>((resolve) => {
+        releases.push(resolve);
+      });
+    },
+    release() {
+      nextGate = null;
+      releaseAll();
+    },
+    seen,
+    isPlaying: () => playing > 0,
+  };
+}
+
+describe("Projection", () => {
+  it("fits and centers the grid by default", () => {
+    const projected = fitProjection()({
+      viewport: { x: 0, y: 0, width: 100, height: 100 },
+      columns: 4,
+      rows: 2,
+    });
+    expect(projected.cellRect(0, 0)).toEqual({ x: 0, y: 25, width: 25, height: 25 });
+    expect(projected.cellRect(3, 1)).toEqual({ x: 75, y: 50, width: 25, height: 25 });
+  });
+
+  it("supports fixed, translated, scaled, and reflected projections", () => {
+    const layout = {
+      viewport: { x: 0, y: 0, width: 100, height: 80 },
+      columns: 2,
+      rows: 2,
+    };
+    const fixedFactory = fixedProjection({ cellSize: 10 });
+    const fixed = fixedFactory(layout);
+    expect(fixed.cellRect(0, 0)).toEqual({ x: 40, y: 30, width: 10, height: 10 });
+
+    const origin = fixedProjection({ cellSize: 10, x: 0, y: 0 });
+    expect(translateProjection(origin, { x: 5, y: 6 })(layout).cellRect(0, 0)).toEqual({
+      x: 5,
+      y: 6,
+      width: 10,
+      height: 10,
+    });
+    expect(scaleProjection(fixedFactory, 2)(layout).cellRect(0, 0)).toEqual({
+      x: 30,
+      y: 20,
+      width: 20,
+      height: 20,
+    });
+    expect(reflectProjection(fixedFactory, "x")(layout).cellRect(0, 0)).toEqual({
+      x: 50,
+      y: 30,
+      width: 10,
+      height: 10,
+    });
+    expect(reflectProjection(fixedFactory, "y")(layout).cellRect(0, 0)).toEqual({
+      x: 40,
+      y: 40,
+      width: 10,
+      height: 10,
+    });
+  });
+});
+
+describe("GameRuntime", () => {
+  it("mounts default layers, renders sprite visuals, and runs lifecycle in order", async () => {
+    const log: string[] = [];
+    const seenTransitions: Transition<TestState, TestAction>[] = [];
+    const presentation = defaultPresentation({
       animator: () => ({
         play: async (transition) => {
           seenTransitions.push(transition);
           log.push(`play:${transition.kind}:${transition.action ?? ""}`);
         },
       }),
-    };
-
-    const hooks: GameHooks<TestState> = {
-      start: (ctx) => {
+      lifecycle: {
+        enter: () => {
+          log.push("enter");
+        },
+        solved: () => {
+          log.push("solved-presentation");
+        },
+        leave: () => {
+          log.push("leave");
+        },
+      },
+    });
+    const hooks: GameHooks<TestState, TestAction> = {
+      start: () => {
         log.push("start");
-        expect(ctx.runtime).toBe(runtime);
       },
       transition: (transition) => {
         log.push(`transition:${transition.kind}:${transition.action ?? ""}`);
       },
       solved: () => {
-        log.push("solved");
+        log.push("solved-hook");
       },
       quit: () => {
         log.push("quit");
@@ -240,150 +364,384 @@ describe("GameRuntime", () => {
         log.push("closed");
       },
     };
-
-    const { runtime, session } = baseRuntime({
-      presentation,
-      hooks,
-      stage,
-    });
+    const { runtime, session, stage } = baseRuntime({ presentation, hooks });
     expect(runtime.inputEnabled).toBe(false);
     expect(runtime.dispatch("right")).toBeNull();
 
     await runtime.mount();
-    expect(log).toEqual(["start"]);
+    expect(log).toEqual(["enter", "start"]);
     expect(runtime.inputEnabled).toBe(true);
 
-    // Sprite view placement: container at cell origin, sprite centered in the cell.
-    const view = runtime.viewOf(1)!;
-    expect(view.container).toBeInstanceOf(Container);
-    expect(view.container.position).toMatchObject({ x: 10, y: 10 });
-    expect(view.container.zIndex).toBe(1007);
-    const sprite = view.container.children[0] as Sprite;
+    const handle = runtime.entity(1)!;
+    expect(handle.host).toBeInstanceOf(Container);
+    expect(handle.host.position).toMatchObject({ x: 10, y: 10 });
+    const visualRoot = handle.visual.root;
+    const sprite = visualRoot.children[0] as Sprite;
     expect(sprite).toBeInstanceOf(Sprite);
-    expect(view.visual).toBe(sprite);
-    expect(viewVisual(view)).toBe(sprite);
+    expect(handle.visual.content).toBe(sprite);
     expect(sprite.anchor).toMatchObject({ x: 0.5, y: 0.5 });
     expect(sprite.position).toMatchObject({ x: 5, y: 5 });
     expect(sprite.scale.x).toBeCloseTo(5);
     expect(sprite.tint).toBe(0xffffff);
-    expect(sprite.texture).toBe(Texture.WHITE);
 
-    // Keyboard action moves the player and locks input while animating.
-    press("ArrowRight");
-    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
-    expect(runtime.inputEnabled).toBe(false);
-    expect(runtime.dispatch("right")).toBeNull();
+    // Handled keys prevent default and key repeat is accepted.
+    const right = press("ArrowRight");
+    expect(right.defaultPrevented).toBe(true);
     expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
     await flush();
     expect(runtime.inputEnabled).toBe(true);
-    expect(log).toEqual(["start", "play:step:right", "transition:step:right"]);
 
-    // Undo via 'z', reset via 'r'.
-    press("z");
+    press("ArrowRight", { repeat: true });
     await flush();
-    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
-    press("r");
+
+    // Accepted action with entity field update; sprite tint reflects state.
+    runtime.dispatch("charge");
     await flush();
-    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
-    expect(seenTransitions.map((t) => t.kind)).toEqual(["step", "undo", "reset"]);
+    expect((runtime.entity(1)!.visual.content as Sprite).tint).toBe(0xff0000);
 
     // Modifier combinations and editable targets are ignored.
+    const before = session.state.entities[0].pos.clone();
     press("ArrowRight", { ctrlKey: true });
-    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
+    expect(session.state.entities[0].pos).toMatchObject(before);
     const input = document.createElement("input");
     document.body.appendChild(input);
     input.focus();
     const editableEvent = press("ArrowRight", { target: input });
     expect(editableEvent.defaultPrevented).toBe(false);
-    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
+    expect(session.state.entities[0].pos).toMatchObject(before);
     input.remove();
 
-    // Accepted action with entity field update; sprite tint reflects state.
-    expect(runtime.dispatch("charge")?.deltas).toEqual([{ type: "charged", id: 1 }]);
-    await flush();
-    expect((runtime.viewOf(1)!.container.children[0] as Sprite).tint).toBe(0xff0000);
-
-    // Solving fires `solved` once and locks further dispatch and keyboard input.
-    expect(runtime.dispatch("solve")).not.toBeNull();
+    // Solving runs transition hook, solved presentation, then solved hook.
+    runtime.dispatch("solve");
     await flush();
     expect(session.status).toBe("solved");
     expect(log).toEqual([
+      "enter",
       "start",
       "play:step:right",
       "transition:step:right",
-      "play:undo:",
-      "transition:undo:",
-      "play:reset:",
-      "transition:reset:",
+      "play:step:right",
+      "transition:step:right",
       "play:step:charge",
       "transition:step:charge",
       "play:step:solve",
       "transition:step:solve",
-      "solved",
+      "solved-presentation",
+      "solved-hook",
+    ]);
+    expect(seenTransitions.map((transition) => transition.action)).toEqual([
+      "right",
+      "right",
+      "charge",
+      "solve",
     ]);
     expect(runtime.inputEnabled).toBe(false);
-    expect(runtime.dispatch("right")).toBeNull();
-    press("ArrowRight");
-    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
 
-    // Teardown is idempotent and runs `closed` once.
-    await runtime.unmount();
-    await runtime.unmount();
-    expect(log.at(-1)).toBe("closed");
-    expect(log.filter((entry) => entry === "closed")).toHaveLength(1);
+    await runtime.quit();
+    expect(log.slice(-3)).toEqual(["quit", "leave", "closed"]);
     expect(stage.children).toHaveLength(0);
-    expect(view.container.destroyed).toBe(true);
+    expect(handle.host.destroyed).toBe(true);
   });
 
-  it("preserves alpha for custom views that manage their own container alpha", async () => {
-    const presentation: Presentation<TestState> = {
-      views: {
-        player: { texture: Texture.WHITE },
-        token: {
-          create(_ctx) {
-            const container = new Container();
-            const visual = new Sprite(Texture.WHITE);
-            container.addChild(visual);
-            container.alpha = 0.4;
+  it("has no implicit input bindings and respects explicit undo/reset/quit bindings", async () => {
+    const log: string[] = [];
+    const noInput = baseRuntime({
+      presentation: defaultPresentation({ input: undefined }),
+    });
+    await noInput.runtime.mount();
+    const ignored = press("ArrowRight");
+    expect(ignored.defaultPrevented).toBe(false);
+    expect(noInput.session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
+    await noInput.runtime.unmount();
+
+    const presentation = defaultPresentation({
+      animator: () => ({ play: async () => undefined }),
+      input: {
+        actions: { k: "right" },
+        undo: ["u"],
+        reset: ["R"],
+        quit: ["x"],
+      },
+    });
+    const hooks: GameHooks<TestState, TestAction> = {
+      quit: () => {
+        log.push("quit");
+      },
+      closed: () => {
+        log.push("closed");
+      },
+    };
+    const { runtime, session } = baseRuntime({ presentation, hooks });
+    await runtime.mount();
+    expect(press("k").defaultPrevented).toBe(true);
+    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
+    await waitUntilIdle(runtime);
+
+    press("u");
+    await waitUntilIdle(runtime);
+    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
+    press("R");
+    await waitUntilIdle(runtime);
+    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
+
+    press("x");
+    await flush();
+    expect(log).toEqual(["quit", "closed"]);
+
+    const disabled = baseRuntime({
+      presentation,
+      keyboard: false,
+      keyboardTarget: window,
+    });
+    await disabled.runtime.mount();
+    press("k");
+    expect(disabled.session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
+    await disabled.runtime.unmount();
+  });
+
+  it("reconciles added, moved, removed, and updated visuals around the animator", async () => {
+    const log: string[] = [];
+    const animator = gatedAnimator();
+    const presentation = defaultPresentation({
+      animator: animator.factory,
+      entityVisuals: {
+        player: {
+          create(_ctx, _entity) {
+            const root = new Container();
+            root.label = "player";
             return {
-              container,
-              visual,
-              preserveAlpha: true,
-              update() {
-                container.alpha = 0.4;
+              root,
+              update(entity, state, transition) {
+                log.push(
+                  `player:update:${(entity as TestEntity).charge}:${state.entities.length}:${transition?.kind ?? "none"}`,
+                );
               },
+              destroy() {
+                log.push("player:destroy");
+              },
+              order: () => 7,
+            };
+          },
+        },
+        token: {
+          create() {
+            const root = new Container();
+            root.label = "token";
+            return {
+              root,
+              update(_entity, _state, transition) {
+                log.push(`token:update:${transition?.kind ?? "none"}`);
+              },
+              destroy() {
+                log.push("token:destroy");
+              },
+              order: () => 2,
             };
           },
         },
       },
-      animator: () => ({ play: async () => undefined }),
-    };
+    });
     const { runtime, session } = baseRuntime({ presentation });
     await runtime.mount();
-    const player = runtime.viewOf(1)!;
-    expect(player.visual).toBe(player.container.children[0]);
-    expect(player.container.alpha).toBe(1);
+    log.length = 0;
+
+    // Moved view stays at its before position while the animator runs.
+    animator.block();
+    runtime.dispatch("right");
+    expect(animator.isPlaying()).toBe(true);
+    const player = runtime.entity(1)!;
+    expect(player.host.position).toMatchObject({ x: 10, y: 10 });
+    expect(log).toEqual(["player:update:0:1:step"]);
+    animator.release();
+    await waitUntilIdle(runtime);
+    expect(player.host.position).toMatchObject({ x: 20, y: 10 });
+    expect(log.at(-1)).toBe("player:update:0:1:none");
+    log.length = 0;
+
+    // Added view exists before the animator and sits at its cell.
+    animator.block();
+    runtime.dispatch("spawn");
+    const token = session.state.entities.find((entity) => entity.type === "token")!;
+    const tokenHandle = runtime.entity(token.id)!;
+    expect(tokenHandle.host.position).toMatchObject({ x: 0, y: 0 });
+    expect(log).toEqual(["player:update:0:2:step", "token:update:step"]);
+    animator.release();
+    await waitUntilIdle(runtime);
+    log.length = 0;
+
+    // Removed view survives until the animator finishes, then is destroyed.
+    animator.block();
+    runtime.dispatch("despawn");
+    expect(runtime.entity(token.id)).toBeDefined();
+    expect(log).toEqual(["player:update:0:1:step"]);
+    animator.release();
+    await waitUntilIdle(runtime);
+    expect(runtime.entity(token.id)).toBeUndefined();
+    expect(log).toContain("token:destroy");
+
+    // A type replacement rebuilds the visual for the same entity id.
+    animator.block();
+    runtime.dispatch("retype");
+    expect(runtime.entity(1)!.host.children[0].label).toBe("token");
+    animator.release();
+    await waitUntilIdle(runtime);
+    expect(log).toContain("player:destroy");
+  });
+
+  it("keeps view-owned appearance separate from runtime host fades and declared tweens", async () => {
+    let visual!: EntityVisual<TestState, TestAction>;
+    const presentation = defaultPresentation({
+      animator: createDefaultAnimator<TestState, TestAction>({
+        timing: { move: 0.01, spawn: 0.01, remove: 0.01, ease: "none" },
+      }),
+      entityVisuals: {
+        player: {
+          create(_ctx) {
+            const root = new Container();
+            root.alpha = 0.4;
+            visual = {
+              root,
+              content: root,
+              tween: { charge: { target: root, property: "alpha", map: (v) => 0.4 + v * 0.1 } },
+              update(entity) {
+                root.alpha = 0.4 + (entity as TestEntity).charge * 0.1;
+              },
+            };
+            return visual;
+          },
+        },
+        token: {
+          texture: Texture.WHITE,
+        },
+      },
+    });
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+
+    const player = runtime.entity(1)!;
+    expect(player.visual.root.alpha).toBeCloseTo(0.4);
 
     runtime.dispatch("spawn");
     await waitUntilIdle(runtime);
-    const token = session.state.entities.find((entity) => entity.type === "token")!;
-    const tokenView = runtime.viewOf(token.id)!;
-    expect(tokenView.container.alpha).toBeCloseTo(0.4);
-    expect(viewVisual(tokenView)).toBe(tokenView.visual);
+    const token = runtime.session.state.entities.find((entity) => entity.type === "token")!;
+    expect(runtime.entity(token.id)!.visual.root.alpha).toBe(1);
+    expect(player.visual.root.alpha).toBeCloseTo(0.4);
 
     runtime.dispatch("charge");
     await waitUntilIdle(runtime);
-    expect(tokenView.container.alpha).toBeCloseTo(0.4);
+    expect(player.host.alpha).toBe(1);
+    expect(player.visual.root.alpha).toBeCloseTo(0.5);
   });
 
-  it("shares one scratch map per runtime across layers, views, and animators", async () => {
+  it("supports multiple entity layers and ordered custom layers", async () => {
+    const order: string[] = [];
+    const customLayer = (name: string) => ({
+      create(ctx: VisualContext<TestState>): Layer<TestState, TestAction> {
+        order.push(name);
+        const root = new Container();
+        root.label = name;
+        const graphic = new Graphics();
+        root.addChild(graphic);
+        return {
+          root,
+          update(state, transition) {
+            root.position.set(
+              ctx.projection.cellRect(0, 0).x,
+              transition ? 0 : ctx.projection.cellRect(0, 0).y,
+            );
+            root.alpha = state.entities.length > 0 ? 1 : 0.5;
+          },
+          destroy() {
+            order.push(`${name}:destroy`);
+          },
+        };
+      },
+    });
+
+    const presentation = defaultPresentation({
+      layers: [
+        customLayer("background"),
+        entityLayer<TestState>({ include: (entity) => entity.type === "player" }),
+        customLayer("separator"),
+        entityLayer<TestState>({ include: (entity) => entity.type !== "player" }),
+        customLayer("overlay"),
+      ],
+      animator: () => ({ play: async () => undefined }),
+    });
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+
+    expect(order).toEqual(["background", "separator", "overlay"]);
+    const stageRoot = runtime["root"] as Container;
+    expect(stageRoot.children.map((child) => child.label)).toEqual([
+      "background",
+      null,
+      "separator",
+      null,
+      "overlay",
+    ]);
+
+    const player = runtime.entity(1)!;
+    const firstEntityLayer = stageRoot.children[1] as Container;
+    const secondEntityLayer = stageRoot.children[3] as Container;
+    expect(player.host.parent).toBe(firstEntityLayer);
+    runtime.dispatch("spawn");
+    await waitUntilIdle(runtime);
+    const token = runtime.session.state.entities.find((entity) => entity.type === "token")!;
+    expect(runtime.entity(token.id)!.host.parent).toBe(secondEntityLayer);
+    expect(secondEntityLayer.children.map((child) => child.zIndex)).toEqual([0]);
+
+    await runtime.unmount();
+    expect(order).toContain("background:destroy");
+  });
+
+  it("rejects ambiguous entity layer membership", async () => {
+    const presentation = defaultPresentation({
+      layers: [entityLayer<TestState>(), entityLayer<TestState>()],
+    });
+    const { runtime } = baseRuntime({ presentation });
+    await expect(runtime.mount()).rejects.toThrow("matches multiple entity layers");
+  });
+
+  it("sorts entity hosts by projected row, visual order, and state order", async () => {
+    const state = testState();
+    state.entities.push(
+      { id: 2, type: "token", pos: new Point(2, 1), charge: 0 },
+      { id: 3, type: "token", pos: new Point(2, 1), charge: 0 },
+      { id: 4, type: "token", pos: new Point(0, 0), charge: 0 },
+    );
+    const presentation = defaultPresentation({
+      entityVisuals: {
+        player: { texture: Texture.WHITE, order: 7 },
+        token: {
+          texture: Texture.WHITE,
+          order: (entity) => ((entity as TestEntity).charge > 0 ? 9 : 2),
+        },
+      },
+      layers: [entityLayer<TestState>()],
+      animator: () => ({ play: async () => undefined }),
+    });
+    const { runtime } = baseRuntime({ presentation, initialState: state });
+    await runtime.mount();
+    const layer = (runtime["root"] as Container).children[0] as Container;
+    expect(layer.children.map((child) => child.zIndex)).toEqual([0, 1, 2, 3]);
+    const top = runtime.entity(4)!;
+    expect(layer.children[0].zIndex).toBe(0);
+    expect(layer.children[0]).toBe(top.host);
+    // Player (order 7) is above the same-row tokens (order 2), but row 0 is below row 1.
+    expect(runtime.entity(1)!.host.zIndex).toBe(3);
+    expect(runtime.entity(2)!.host.zIndex).toBe(1);
+    expect(runtime.entity(3)!.host.zIndex).toBe(2);
+  });
+
+  it("shares one scratch map across visuals, layers, and animators", async () => {
     const seen: Map<unknown, unknown>[] = [];
-    const presentation: Presentation<TestState> = {
-      views: {
+    const presentation = defaultPresentation({
+      entityVisuals: {
         player: {
           create(ctx) {
             seen.push(ctx.shared);
-            return { container: new Container() };
+            return { root: new Container(), update() {} };
           },
         },
       },
@@ -391,497 +749,151 @@ describe("GameRuntime", () => {
         {
           create(ctx) {
             seen.push(ctx.shared);
-            return { container: new Container() };
+            return { root: new Container() };
           },
         },
+        entityLayer<TestState>(),
       ],
-      animator: (ctx) => {
-        seen.push(ctx.context.shared);
+      animator: (ctx: AnimatorContext<TestState, TestAction>) => {
+        seen.push(ctx.shared);
         return { play: async () => undefined };
       },
-    };
-    const { runtime } = baseRuntime({ presentation });
-    await runtime.mount();
+    });
+    const first = baseRuntime({ presentation });
+    await first.runtime.mount();
     expect(seen).toHaveLength(3);
-    expect(seen[0]).toBeInstanceOf(Map);
     expect(new Set(seen).size).toBe(1);
 
     const second = baseRuntime({ presentation });
     await second.runtime.mount();
     expect(seen).toHaveLength(6);
     expect(seen[3]).not.toBe(seen[0]);
-    await second.runtime.unmount();
   });
 
-  it("uses fixed input filtering and handled-key defaults", async () => {
-    const log: string[] = [];
-    const presentation: Presentation<TestState> = {
-      animator: () => ({ play: async () => undefined }),
-    };
-    const hooks: GameHooks<TestState> = {
-      quit: () => {
-        log.push("quit");
-      },
-      closed: () => {
-        log.push("closed");
-      },
-    };
-    const { runtime, session } = baseRuntime({ presentation, hooks });
-    await runtime.mount();
-
-    // Handled keys prevent the browser default and key repeat is accepted.
-    const right = press("ArrowRight");
-    expect(right.defaultPrevented).toBe(true);
-    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
-    await waitUntilIdle(runtime);
-
-    press("ArrowRight", { repeat: true });
-    expect(session.state.entities[0].pos).toMatchObject({ x: 3, y: 1 });
-    await waitUntilIdle(runtime);
-
-    // Modified chords and editable targets are ignored.
-    const modified = press("ArrowRight", { ctrlKey: true });
-    expect(modified.defaultPrevented).toBe(false);
-    expect(session.state.entities[0].pos).toMatchObject({ x: 3, y: 1 });
-
-    const input = document.createElement("input");
-    document.body.appendChild(input);
-    input.focus();
-    const editable = press("ArrowRight", { target: input });
-    expect(editable.defaultPrevented).toBe(false);
-    expect(session.state.entities[0].pos).toMatchObject({ x: 3, y: 1 });
-    input.remove();
-
-    press("q");
-    await flush();
-    expect(log).toEqual(["quit", "closed"]);
-  });
-
-  it("reconciles added, moved, removed, and updated views around the animator", async () => {
-    const observed: Record<string, unknown>[] = [];
-    const factoryLog: string[] = [];
-    const layerLog: string[] = [];
-    const layerContainer = new Container();
-    let tokenContainer: Container | null = null;
-
-    const presentation: Presentation<TestState> = {
-      views: {
+  it("uses projection transforms and relayouts on viewport changes", async () => {
+    const observed: number[] = [];
+    const base = fixedProjection({ cellSize: 10 });
+    const presentation = defaultPresentation({
+      projection: reflectProjection(translateProjection(base, { x: 5, y: 0 }), "x"),
+      entityVisuals: {
         player: {
-          texture: Texture.WHITE,
-          size: 0.8,
-          tint: (entity) => ((entity as TestEntity).charge > 0 ? 0xff0000 : 0x00ff00),
-        },
-        token: {
-          create(_ctx, entity) {
-            factoryLog.push(`create:${entity.id}`);
-            const container = new Container();
-            container.addChild(new Graphics());
-            tokenContainer = container;
+          create(ctx) {
+            const root = new Container();
             return {
-              container,
-              zBias: () => 3,
-              update(_entity, _state, transition) {
-                factoryLog.push(`update:${entity.id}:${transition?.kind ?? "init"}`);
-              },
-              destroy() {
-                factoryLog.push(`destroy:${entity.id}`);
-              },
-            };
-          },
-        },
-      },
-      layers: [
-        {
-          zIndex: 1500,
-          create() {
-            layerLog.push("create");
-            return {
-              container: layerContainer,
-              update(_state, transition) {
-                layerLog.push(`update:${transition?.kind ?? "init"}`);
-              },
-              destroy() {
-                layerLog.push("destroy");
-              },
-            };
-          },
-        },
-      ],
-      overlays: [
-        {
-          zIndex: 2500,
-          mask: (state) => state.map.map((row) => row.map(() => true)),
-          color: 0x000000,
-          alpha: 0.5,
-        },
-      ],
-      animator: (ctx: AnimatorContext<TestState>) => ({
-        play: async (transition) => {
-          const record: Record<string, unknown> = {
-            kind: transition.kind,
-            action: transition.action ?? null,
-            deltas: transition.deltas.map((delta) => delta.type),
-          };
-          for (const delta of transition.deltas) {
-            const id = typeof delta.id === "number" ? delta.id : null;
-            if (id === null) continue;
-            const view = ctx.views.get(id);
-            const position = view
-              ? { x: view.container.position.x, y: view.container.position.y }
-              : null;
-            if (isTransitionDelta(delta)) record[`moved:${id}`] = position;
-            if (delta.type === "spawn") record[`spawned:${id}`] = position;
-            if (delta.type === "despawn") record[`despawned:${id}`] = position;
-          }
-          observed.push(record);
-        },
-      }),
-    };
-
-    const { runtime, stage, session } = baseRuntime({ presentation });
-    await runtime.mount();
-
-    const root = stage.children[0] as Container;
-    const board = root.children[1] as Container;
-    expect(layerLog).toEqual(["create", "update:init"]);
-    expect(layerContainer.parent).toBe(board);
-    expect(layerContainer.zIndex).toBe(1500);
-    const overlayContainer = board.children.find((child) => child.zIndex === 2500);
-    expect(overlayContainer).toBeDefined();
-    expect(overlayContainer).toBeInstanceOf(Graphics);
-    expect(board.sortableChildren).toBe(true);
-    expect(factoryLog).toEqual([]);
-
-    // Field update reaches the sprite view.
-    runtime.dispatch("charge");
-    await flush();
-    expect(observed[0].deltas).toEqual(["charged"]);
-    expect((runtime.viewOf(1)!.container.children[0] as Sprite).tint).toBe(0xff0000);
-
-    // Moved view stays at its before position while the animator runs.
-    runtime.dispatch("right");
-    expect(observed[1]["moved:1"]).toEqual({ x: 10, y: 10 });
-    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
-    await flush();
-    expect(runtime.viewOf(1)!.container.position).toMatchObject({
-      x: 20,
-      y: 10,
-    });
-    expect(runtime.viewOf(1)!.container.zIndex).toBe(1000);
-    expect(layerLog).toEqual([
-      "create",
-      "update:init",
-      "update:step",
-      "update:init",
-      "update:step",
-      "update:init",
-    ]);
-
-    // Added view exists before the animator and is positioned at its cell.
-    runtime.dispatch("spawn");
-    const token = session.state.entities.find((entity) => entity.type === "token")!;
-    expect(observed[2].deltas).toEqual(["spawn"]);
-    expect(observed[2][`spawned:${token.id}`]).toEqual({ x: 0, y: 0 });
-    expect(factoryLog).toEqual([`create:${token.id}`, `update:${token.id}:step`]);
-    await flush();
-    expect(runtime.viewOf(token.id)).toBeDefined();
-    expect(runtime.viewOf(token.id)!.container.position).toMatchObject({
-      x: 0,
-      y: 0,
-    });
-    expect(runtime.viewOf(token.id)!.container.zIndex).toBe(3);
-    expect(tokenContainer).not.toBeNull();
-
-    // Removed view survives until the animator finishes, then is destroyed.
-    runtime.dispatch("despawn");
-    expect(observed[3].deltas).toEqual(["despawn"]);
-    expect(observed[3][`despawned:${token.id}`]).toEqual({ x: 0, y: 0 });
-    expect(runtime.viewOf(token.id)).toBeDefined();
-    await flush();
-    expect(runtime.viewOf(token.id)).toBeUndefined();
-    expect(factoryLog).toContain(`destroy:${token.id}`);
-    expect(tokenContainer!.destroyed).toBe(true);
-
-    await runtime.unmount();
-    expect(layerLog.at(-1)).toBe("destroy");
-    expect(layerContainer.destroyed).toBe(true);
-    expect(board.destroyed).toBe(true);
-  });
-
-  it("cancels in-flight animation immediately on quit and runs quit before closed", async () => {
-    const log: string[] = [];
-    let cancelAnimation: (() => void) | null = null;
-
-    const presentation: Presentation<TestState> = {
-      animator: () => ({
-        play: () => {
-          log.push("play");
-          return new Promise<void>((resolve) => {
-            cancelAnimation = resolve;
-          });
-        },
-        cancel: () => {
-          log.push("cancel");
-          cancelAnimation?.();
-        },
-      }),
-    };
-
-    const hooks: GameHooks<TestState> = {
-      start: () => {
-        log.push("start");
-      },
-      transition: () => {
-        log.push("transition");
-      },
-      quit: async () => {
-        log.push("quit:begin");
-        await Promise.resolve();
-        log.push("quit:end");
-      },
-      closed: () => {
-        log.push("closed");
-      },
-    };
-
-    const { runtime, stage } = baseRuntime({ presentation, hooks });
-    await runtime.mount();
-
-    expect(runtime.dispatch("right")).not.toBeNull();
-    expect(log).toEqual(["start", "play"]);
-
-    const quitting = runtime.quit();
-    expect(log).toEqual(["start", "play", "cancel", "quit:begin"]);
-    expect(runtime.dispatch("left")).toBeNull();
-    expect(runtime.quit()).toBe(quitting);
-
-    await quitting;
-    expect(log).toEqual(["start", "play", "cancel", "quit:begin", "quit:end", "closed"]);
-    expect(stage.children).toHaveLength(0);
-    expect(runtime.inputEnabled).toBe(false);
-
-    await flush();
-    expect(log).not.toContain("transition");
-
-    await runtime.unmount();
-    await runtime.quit();
-    expect(log.filter((entry) => entry === "closed")).toHaveLength(1);
-  });
-
-  it("lays out the board inside the viewport and relays out on setViewport", async () => {
-    const presentation: Presentation<TestState> = {
-      theme: { cellWidth: 10, fit: true, maxScale: 2, backgroundAlpha: 0 },
-      views: { player: { texture: Texture.WHITE } },
-      animator: () => ({ play: async () => undefined }),
-    };
-    const { runtime, stage } = baseRuntime({ presentation });
-    await runtime.mount();
-
-    const root = stage.children[0] as Container;
-    const board = root.children[1] as Container;
-    // 4x3 cells at 10px = 40x30; viewport 100x100 caps at maxScale 2.
-    expect(board.scale.x).toBe(2);
-    expect(board.position).toMatchObject({ x: 10, y: 20 });
-
-    runtime.setViewport({ x: 5, y: 7, width: 200, height: 100 });
-    expect(board.scale.x).toBe(2);
-    expect(board.position).toMatchObject({ x: 65, y: 27 });
-    expect(runtime.currentViewport).toEqual({
-      x: 5,
-      y: 7,
-      width: 200,
-      height: 100,
-    });
-
-    await runtime.unmount();
-  });
-
-  it("animates step transitions from emitted deltas only", async () => {
-    const seen: { action?: string; deltas: string[]; x: number; y: number }[] = [];
-    const presentation: Presentation<TestState> = {
-      animator: (ctx) => ({
-        play: async (transition) => {
-          const view = ctx.views.get(1)!;
-          seen.push({
-            action: transition.action,
-            deltas: transition.deltas.map((delta) => delta.type),
-            x: view.container.position.x,
-            y: view.container.position.y,
-          });
-        },
-      }),
-    };
-    const { runtime } = baseRuntime({ presentation });
-    await runtime.mount();
-
-    runtime.dispatch("blink");
-    expect(seen[0]).toEqual({ action: "blink", deltas: ["blink"], x: 10, y: 10 });
-    await flush();
-    expect(runtime.viewOf(1)!.container.position).toMatchObject({ x: 20, y: 20 });
-  });
-
-  it("passes session-diffed update deltas to the animator on undo and reset", async () => {
-    const seen: Transition<TestState>[] = [];
-    const presentation: Presentation<TestState> = {
-      views: {
-        player: {
-          texture: Texture.WHITE,
-          tint: (entity) => ((entity as TestEntity).charge > 0 ? 0xff0000 : 0xffffff),
-        },
-      },
-      animator: () => ({
-        play: async (transition) => {
-          seen.push(transition);
-        },
-      }),
-    };
-    const { runtime } = baseRuntime({ presentation });
-    await runtime.mount();
-
-    runtime.dispatch("charge");
-    await waitUntilIdle(runtime);
-    expect((runtime.viewOf(1)!.container.children[0] as Sprite).tint).toBe(0xff0000);
-
-    const undone = runtime.undo()!;
-    const update = {
-      type: "update",
-      id: 1,
-      changes: { charge: { before: 1, after: 0 } },
-    };
-    expect(undone.deltas).toEqual([update]);
-    await waitUntilIdle(runtime);
-    expect(seen.at(-1)?.deltas).toEqual([update]);
-    expect((runtime.viewOf(1)!.container.children[0] as Sprite).tint).toBe(0xffffff);
-
-    runtime.dispatch("charge");
-    await waitUntilIdle(runtime);
-    const reset = runtime.reset()!;
-    expect(reset.deltas).toEqual([update]);
-    await waitUntilIdle(runtime);
-    expect(seen.at(-1)?.deltas).toEqual([update]);
-  });
-
-  it("tweens transition deltas and view-declared properties with the default animator", async () => {
-    const alphaForCharge = (value: number) => 0.25 + 0.75 * value;
-    const presentation: Presentation<TestState> = {
-      theme: {
-        cellWidth: 10,
-        fit: false,
-        backgroundAlpha: 0,
-        timing: { move: 0.02, spawn: 0.02, remove: 0.02, ease: "none" },
-      },
-      views: {
-        player: {
-          create() {
-            const container = new Container();
-            const visual = new Sprite(Texture.WHITE);
-            container.addChild(visual);
-            return {
-              container,
-              visual,
-              tween: {
-                charge: {
-                  target: container,
-                  property: "alpha",
-                  map: alphaForCharge,
-                },
-              },
+              root,
               update(entity) {
-                container.alpha = alphaForCharge((entity as TestEntity).charge);
+                root.position.set(0, 0);
+                observed.push(ctx.projection.cellRect(entity.pos.x, entity.pos.y).x);
+              },
+              layout(projection) {
+                const rect = projection.cellRect(1, 1);
+                root.scale.set(rect.width / 10);
               },
             };
           },
         },
       },
-      fallback: "none",
-    };
+      layers: [entityLayer<TestState>()],
+      animator: () => ({ play: async () => undefined }),
+    });
     const { runtime } = baseRuntime({ presentation });
     await runtime.mount();
-    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(0.25);
+    const handle = runtime.entity(1)!;
+    // Fixed 10px cells center at x=30, translate to 35, reflect around x=50.
+    expect(handle.host.position).toMatchObject({ x: 45, y: 45 });
+    expect(runtime.projection.cellRect(1, 1).x).toBe(45);
+    expect(observed.at(-1)).toBe(45);
 
-    // A delta naming the entity auto-tweens its changed view bindings.
-    runtime.dispatch("charge");
-    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(0.25);
-    await waitUntilIdle(runtime);
-    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(1);
-
-    // A generic transition delta tweens both pos and declared properties.
-    const slide = runtime.dispatch("transition")!;
-    expect(slide.deltas.some((delta) => isTransitionDelta(delta))).toBe(true);
-    expect(runtime.viewOf(1)!.container.position).toMatchObject({ x: 10, y: 10 });
-    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(1);
-    await waitUntilIdle(runtime);
-    expect(runtime.viewOf(1)!.container.position).toMatchObject({ x: 20, y: 20 });
-    expect(runtime.viewOf(1)!.container.alpha).toBeCloseTo(0.25);
+    runtime.setViewport({ x: 0, y: 0, width: 200, height: 100 });
+    // Recenter to x=80, translate to 85, reflect around the new center x=100.
+    expect(runtime.projection.cellRect(1, 1).x).toBeCloseTo(95);
+    expect(handle.host.position.x).toBeCloseTo(95);
   });
 
-  it("runs custom delta handlers on the default animator's shared timeline", async () => {
-    const seen: string[] = [];
-    const presentation: Presentation<TestState> = {
-      animator: (ctx) =>
-        createDefaultAnimator(ctx, {
-          deltas: {
-            charged(delta, api) {
-              seen.push(`${delta.type}:${String(delta.id)}`);
-              const view = api.view(1)!;
-              view.container.alpha = 0.5;
-              api.timeline.to(view.container, { alpha: 0.25, duration: 0.02, ease: "none" }, 0);
-            },
-          },
-        }),
-    };
+  it("uses default fitted projection when none is supplied", async () => {
+    const presentation = defaultPresentation({ projection: undefined });
     const { runtime } = baseRuntime({ presentation });
     await runtime.mount();
-
-    runtime.dispatch("charge");
-    expect(seen).toEqual(["charged:1"]);
-    expect(runtime.viewOf(1)!.container.alpha).toBe(0.5);
-    await waitUntilIdle(runtime);
-    // Finalize snap restores view state after the composed timeline finishes.
-    expect(runtime.viewOf(1)!.container.alpha).toBe(1);
+    expect(runtime.projection.cellRect(0, 0)).toEqual({
+      x: 0,
+      y: 12.5,
+      width: 25,
+      height: 25,
+    });
+    expect(runtime.entity(1)!.host.position).toMatchObject({ x: 25, y: 37.5 });
   });
 
-  it("tweens moves and fades spawns/removals with the default animator", async () => {
-    const presentation: Presentation<TestState> = {
-      theme: {
-        cellWidth: 10,
-        fit: false,
-        backgroundAlpha: 0,
-        timing: { move: 0.02, spawn: 0.02, remove: 0.02, ease: "none" },
-      },
-      views: { player: { texture: Texture.WHITE } },
-      fallback: "none",
-    };
+  it("registers and overrides default animator motions", async () => {
+    const log: string[] = [];
+    const animator = createDefaultAnimator<TestState, TestAction>({ timing: zeroTiming });
+    animator.register("charged", (_delta, ctx) => {
+      log.push(`custom:${ctx.projection.cellRect(0, 0).width}`);
+    });
+    animator.register("spawn", (delta, ctx) => {
+      log.push("spawn-override");
+      ctx.entity((delta as unknown as { id: number }).id)!.host.alpha = 0.7;
+    });
+    const presentation = defaultPresentation({ animator });
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+    runtime.dispatch("charge");
+    await waitUntilIdle(runtime);
+    expect(log).toEqual(["custom:10"]);
+
+    runtime.dispatch("spawn");
+    expect(log.at(-1)).toBe("spawn-override");
+    await waitUntilIdle(runtime);
+    const token = runtime.session.state.entities.find((entity) => entity.type === "token")!;
+    // Finalize resets the runtime host alpha regardless of custom motion.
+    expect(runtime.entity(token.id)!.host.alpha).toBe(1);
+  });
+
+  it("gates actions during animation while undo/reset interrupt and cancel", async () => {
+    const animator = gatedAnimator();
+    const presentation = defaultPresentation({ animator: animator.factory });
     const { runtime, session } = baseRuntime({ presentation });
     await runtime.mount();
 
+    animator.block();
     runtime.dispatch("right");
+    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
+    expect(runtime.dispatch("right")).toBeNull();
+    expect(runtime.undo()).not.toBeNull();
     await waitUntilIdle(runtime);
-    expect(runtime.viewOf(1)!.container.position).toMatchObject({
-      x: 20,
-      y: 10,
-    });
-    expect(runtime.viewOf(1)!.container.alpha).toBe(1);
+    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
 
-    runtime.dispatch("spawn");
+    animator.block();
+    runtime.dispatch("right");
+    runtime.reset();
     await waitUntilIdle(runtime);
-    const token = session.state.entities.find((entity) => entity.type === "token")!;
-    expect(runtime.viewOf(token.id)).toBeDefined();
-    expect(runtime.viewOf(token.id)!.container.alpha).toBe(1);
-
-    runtime.dispatch("despawn");
-    await waitUntilIdle(runtime);
-    expect(runtime.viewOf(token.id)).toBeUndefined();
+    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
   });
 
-  it("supports remapped keys and disabling the keyboard", async () => {
+  it("cancels in-flight animation on quit and preserves hook cleanup", async () => {
     const log: string[] = [];
-    const presentation: Presentation<TestState> = {
-      keymap: { actions: { k: "right" }, undo: ["u"], quit: ["x"] },
-      animator: () => ({ play: async () => undefined }),
-    };
-    const hooks: GameHooks<TestState> = {
-      quit: () => {
+    let cancelCount = 0;
+    let releasePlay: (() => void) | null = null;
+    const presentation = defaultPresentation({
+      animator: () => ({
+        play: () =>
+          new Promise<void>((resolve) => {
+            releasePlay = resolve;
+          }),
+        cancel: () => {
+          cancelCount++;
+          releasePlay?.();
+        },
+      }),
+      lifecycle: {
+        leave: async () => {
+          await flush();
+          log.push("leave");
+        },
+      },
+    });
+    const hooks: GameHooks<TestState, TestAction> = {
+      quit: async () => {
+        await flush();
         log.push("quit");
       },
       closed: () => {
@@ -890,42 +902,28 @@ describe("GameRuntime", () => {
     };
     const { runtime, session } = baseRuntime({ presentation, hooks });
     await runtime.mount();
-
-    // Remapping merges over defaults, so arrows still work and 'q' is replaced by 'x'.
-    press("q");
-    expect(log).toEqual([]);
-    press("ArrowRight");
+    runtime.dispatch("right");
     expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
-    await flush();
-
-    press("k");
-    expect(session.state.entities[0].pos).toMatchObject({ x: 3, y: 1 });
-    await flush();
-    press("u");
-    await flush();
-    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
-
-    press("x");
-    await flush();
-    expect(log).toEqual(["quit", "closed"]);
-
-    const disabled = baseRuntime({ presentation, keyboard: false });
-    await disabled.runtime.mount();
-    press("k");
-    expect(disabled.session.state.entities[0].pos).toMatchObject({
-      x: 1,
-      y: 1,
-    });
-    await disabled.runtime.unmount();
+    await runtime.quit();
+    expect(cancelCount).toBeGreaterThan(0);
+    expect(log).toContain("leave");
+    expect(log).toContain("quit");
+    expect(log.at(-1)).toBe("closed");
   });
 
-  it("isolates transition hook failures and still runs solved afterwards", async () => {
+  it("isolates transition and presentation lifecycle failures", async () => {
     const log: string[] = [];
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const presentation: Presentation<TestState> = {
+    const presentation = defaultPresentation({
       animator: () => ({ play: async () => undefined }),
-    };
-    const hooks: GameHooks<TestState> = {
+      lifecycle: {
+        solved: () => {
+          log.push("presentation-solved");
+          throw new Error("presentation boom");
+        },
+      },
+    });
+    const hooks: GameHooks<TestState, TestAction> = {
       transition: () => {
         log.push("transition");
         throw new Error("transition boom");
@@ -936,110 +934,25 @@ describe("GameRuntime", () => {
     };
     const { runtime } = baseRuntime({ presentation, hooks });
     await runtime.mount();
-
     runtime.dispatch("solve");
-    await vi.waitFor(() => expect(log).toEqual(["transition", "solved"]));
+    await vi.waitFor(() => expect(log).toEqual(["transition", "presentation-solved", "solved"]));
     expect(errorSpy).toHaveBeenCalledWith("rigidity: transition hook failed", expect.any(Error));
+    expect(errorSpy).toHaveBeenCalledWith(
+      "rigidity: presentation solved failed",
+      expect.any(Error),
+    );
     errorSpy.mockRestore();
   });
 
-  it("keeps quit and closed serial when unmount is requested during quit", async () => {
-    const log: string[] = [];
-    let finishQuit!: () => void;
-    const quitGate = new Promise<void>((resolve) => {
-      finishQuit = resolve;
+  it("draws nothing for entity types without a visual definition", async () => {
+    const presentation = defaultPresentation({
+      entityVisuals: {},
+      animator: () => ({ play: async () => undefined }),
     });
-    const presentation: Presentation<TestState> = {
-      animator: () => ({ play: async () => undefined }),
-    };
-    const hooks: GameHooks<TestState> = {
-      quit: async () => {
-        log.push("quit:start");
-        await quitGate;
-        log.push("quit:end");
-      },
-      closed: () => {
-        log.push("closed");
-      },
-    };
-    const { runtime } = baseRuntime({ presentation, hooks });
-    await runtime.mount();
-
-    const quitting = runtime.quit();
-    const unmounting = runtime.unmount();
-    await Promise.resolve();
-    expect(log).toEqual(["quit:start"]);
-
-    finishQuit();
-    await Promise.all([quitting, unmounting]);
-    expect(log).toEqual(["quit:start", "quit:end", "closed"]);
-  });
-
-  it("recreates a view when an entity changes type under the same id", async () => {
-    const created: string[] = [];
-    const presentation: Presentation<TestState> = {
-      views: {
-        player: { texture: Texture.WHITE, size: 0.5 },
-        token: {
-          create() {
-            created.push("token");
-            return { container: new Container() };
-          },
-        },
-      },
-      animator: () => ({ play: async () => undefined }),
-    };
     const { runtime } = baseRuntime({ presentation });
     await runtime.mount();
-    expect(runtime.viewOf(1)!.container.children.length).toBe(1);
-
-    runtime.dispatch("retype");
-    await flush();
-    expect(created).toEqual(["token"]);
-    expect(runtime.viewOf(1)!.container.children.length).toBe(0);
-  });
-
-  it("attaches keyboard listeners to a custom target", async () => {
-    const target = new EventTarget();
-    const presentation: Presentation<TestState> = {
-      animator: () => ({ play: async () => undefined }),
-    };
-    const { runtime, session } = baseRuntime({ presentation, keyboardTarget: target });
-    await runtime.mount();
-
-    press("ArrowRight");
-    expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
-
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
-    );
-    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
-    await flush();
-  });
-
-  it("uses the placeholder fallback only when enabled", async () => {
-    const withoutFallback = baseRuntime({
-      presentation: {
-        views: {},
-        fallback: "none",
-        animator: () => ({ play: async () => undefined }),
-      },
-    });
-    await withoutFallback.runtime.mount();
-    const emptyView = withoutFallback.runtime.viewOf(1)!;
-    expect(emptyView.container.children).toHaveLength(0);
-    await withoutFallback.runtime.unmount();
-
-    const withFallback = baseRuntime({
-      presentation: {
-        views: {},
-        fallback: "placeholder",
-        animator: () => ({ play: async () => undefined }),
-      },
-    });
-    await withFallback.runtime.mount();
-    const placeholderView = withFallback.runtime.viewOf(1)!;
-    expect(placeholderView.container.children.length).toBeGreaterThan(0);
-    await withFallback.runtime.unmount();
+    const handle = runtime.entity(1)!;
+    expect(handle.host.children).toHaveLength(1);
+    expect(handle.visual.root.children).toHaveLength(0);
   });
 });

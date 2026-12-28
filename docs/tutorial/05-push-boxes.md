@@ -11,7 +11,6 @@ import {
   defineRules,
   entitiesOfType,
   entityById,
-  isDirection,
   isWalkable,
   samePos,
   stepPos,
@@ -21,8 +20,6 @@ import {
 // ... the rest of src/rules.ts stays the same ...
 
   step(draft, action) {
-    if (!isDirection(action)) return null;
-
     const player = entityById(draft, draft.playerId);
     if (!player) return null;
 

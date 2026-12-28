@@ -2,8 +2,9 @@ import { indentWithTab } from "@codemirror/commands";
 import { EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
-import { createSession, type GameState, type Rules, type Session } from "../core";
-import { play, type GameHandle, type GameHooks, type Presentation } from "../pixi";
+import type { GameState } from "../core";
+import type { Game } from "../pixi";
+import { play, type GameHandle, type GameHooks } from "../pixi";
 
 /** Text representation of a level, used by the workbench. */
 export interface LevelFormat<S extends GameState = GameState> {
@@ -14,27 +15,21 @@ export interface LevelFormat<S extends GameState = GameState> {
 }
 
 /** Configuration for `mountWorkbench`. */
-export interface WorkbenchOptions<S extends GameState = GameState> {
-  /** Rules used to build and drive sessions when the level is played. */
-  rules: Rules<S>;
+export interface WorkbenchOptions<S extends GameState, A> {
+  /** Complete game definition passed unchanged to the embedded runtime. */
+  game: Game<S, A>;
   /** Parser and optional printer for the level text. */
   format: LevelFormat<S>;
   /** Level text shown when no draft is stored. */
   initialText: string;
-  /** Presentation forwarded to gameplay sessions. */
-  presentation?: Presentation<S>;
-  /** Gameplay hooks forwarded by the embedded runtime. */
-  hooks?: GameHooks<S>;
   /** Extra CodeMirror language extension (syntax highlighting, etc.). */
   language?: Extension;
   /** Extra CodeMirror extensions appended after the built-ins. */
   extensions?: Extension[];
   /** localStorage key for draft persistence; omit to disable. */
   storageKey?: string;
-  /** Mount element. Defaults to a fixed full-screen root on `document.body`. */
+  /** Mount element. Defaults to `document.body`. */
   container?: HTMLElement;
-  /** Title shown in the workbench toolbar. */
-  title?: string;
   /** Enable gameplay keyboard controls while playing. Defaults to true. */
   keyboard?: boolean;
 }
@@ -57,88 +52,6 @@ export interface WorkbenchHandle {
   focus(): void;
 }
 
-const STYLE_ID = "rigidity-workbench-style";
-
-const STYLES = `
-.rigidity-workbench {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  background: #0b1220;
-  color: #e8eef7;
-  font-family: system-ui, sans-serif;
-  font-size: 13px;
-}
-.rigidity-workbench--contained { position: absolute; }
-.rigidity-workbench [hidden] { display: none !important; }
-.rigidity-workbench__editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.rigidity-workbench__toolbar {
-  display: flex; align-items: center; gap: 12px;
-  padding: 8px 12px; background: #111a2b; border-bottom: 1px solid #22304a;
-}
-.rigidity-workbench__title { font-weight: 600; letter-spacing: 0.02em; }
-.rigidity-workbench__hint { margin-left: auto; color: #8fa3bf; font-size: 12px; }
-.rigidity-workbench__play {
-  background: #2b6cb0; color: #fff; border: 0; border-radius: 6px;
-  padding: 6px 14px; font: inherit; font-weight: 600; cursor: pointer;
-}
-.rigidity-workbench__play:hover:not(:disabled) { background: #3182ce; }
-.rigidity-workbench__play:disabled { opacity: 0.55; cursor: default; }
-.rigidity-workbench__code { flex: 1; min-height: 0; overflow: hidden; }
-.rigidity-workbench__status {
-  padding: 5px 12px; background: #0e1728; border-top: 1px solid #22304a;
-  color: #8fa3bf; font-size: 12px; min-height: 18px; white-space: pre-wrap;
-}
-.rigidity-workbench__status[data-kind="error"] { color: #ff8b8b; }
-.rigidity-workbench__status[data-kind="ok"] { color: #7ee0a3; }
-.rigidity-workbench__play-host { position: absolute; inset: 0; background: #0b1220; overflow: hidden; }
-.rigidity-workbench__back {
-  position: absolute; top: 12px; left: 12px; z-index: 2;
-  background: rgba(17, 26, 43, 0.9); color: #e8eef7; border: 1px solid #2c3f5e;
-  border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer;
-}
-.rigidity-workbench__back:hover { background: #1a2740; }
-`;
-
-const EDITOR_THEME = EditorView.theme(
-  {
-    "&": { height: "100%", backgroundColor: "#0b1220", color: "#e8eef7" },
-    ".cm-scroller": {
-      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-      fontSize: "13px",
-    },
-    ".cm-content": { caretColor: "#e8eef7" },
-    ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#e8eef7" },
-    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
-      backgroundColor: "#264f78",
-    },
-    ".cm-gutters": {
-      backgroundColor: "#0e1728",
-      color: "#5f7392",
-      border: "none",
-    },
-    ".cm-activeLine": { backgroundColor: "rgba(120, 150, 200, 0.08)" },
-    ".cm-activeLineGutter": { backgroundColor: "rgba(120, 150, 200, 0.12)" },
-    ".cm-panels": { backgroundColor: "#0e1728", color: "#e8eef7" },
-    ".cm-tooltip": {
-      backgroundColor: "#111a2b",
-      border: "1px solid #22304a",
-      color: "#e8eef7",
-    },
-  },
-  { dark: true },
-);
-
-function ensureStyles(doc: Document): void {
-  if (doc.getElementById(STYLE_ID)) return;
-  const style = doc.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = STYLES;
-  doc.head.appendChild(style);
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -149,12 +62,12 @@ function shortcutLabel(win: Window | null): string {
 }
 
 /**
- * CodeMirror 6 level workbench. Edits level text, validates by parsing and
- * constructing a session, and mounts gameplay in place. Quitting gameplay
- * returns to the editor with the text intact.
+ * CodeMirror 6 level workbench. Edits level text, validates by parsing, and
+ * mounts gameplay in the game's presentation. Quitting gameplay returns to the
+ * editor with the text intact. The host owns all page layout and styling.
  */
-export function mountWorkbench<S extends GameState = GameState>(
-  options: WorkbenchOptions<S>,
+export function mountWorkbench<S extends GameState, A>(
+  options: WorkbenchOptions<S, A>,
 ): WorkbenchHandle {
   if (typeof document === "undefined") {
     throw new Error("mountWorkbench requires a browser document");
@@ -162,12 +75,11 @@ export function mountWorkbench<S extends GameState = GameState>(
   const container = options.container ?? document.body;
   const doc = container.ownerDocument;
   const win = doc.defaultView;
-  ensureStyles(doc);
 
   const shortcut = shortcutLabel(win);
   const readyMessage = `Ready — ${shortcut} to play`;
 
-  const { rules, format, presentation, hooks, storageKey } = options;
+  const { game, format, storageKey } = options;
   const readDraft = (): string | null => {
     if (!storageKey || !win) return null;
     try {
@@ -187,17 +99,12 @@ export function mountWorkbench<S extends GameState = GameState>(
 
   const root = doc.createElement("div");
   root.className = "rigidity-workbench";
-  if (options.container) root.classList.add("rigidity-workbench--contained");
 
   const editorPane = doc.createElement("div");
   editorPane.className = "rigidity-workbench__editor";
 
   const toolbar = doc.createElement("div");
   toolbar.className = "rigidity-workbench__toolbar";
-
-  const title = doc.createElement("span");
-  title.className = "rigidity-workbench__title";
-  title.textContent = options.title ?? "Level workbench";
 
   const hint = doc.createElement("span");
   hint.className = "rigidity-workbench__hint";
@@ -208,7 +115,7 @@ export function mountWorkbench<S extends GameState = GameState>(
   playButton.className = "rigidity-workbench__play";
   playButton.textContent = "Play";
 
-  toolbar.append(title, hint, playButton);
+  toolbar.append(hint, playButton);
 
   const codeHost = doc.createElement("div");
   codeHost.className = "rigidity-workbench__code";
@@ -234,7 +141,7 @@ export function mountWorkbench<S extends GameState = GameState>(
   container.appendChild(root);
 
   let destroyed = false;
-  let gameHandle: GameHandle<S> | null = null;
+  let gameHandle: GameHandle<S, A> | null = null;
   let currentRun: Promise<void> | null = null;
   let startingPlay = false;
 
@@ -272,7 +179,6 @@ export function mountWorkbench<S extends GameState = GameState>(
         runKeymap,
         keymap.of([indentWithTab]),
         basicSetup,
-        EDITOR_THEME,
         ...(options.language ? [options.language] : []),
         ...(options.extensions ?? []),
         EditorView.updateListener.of((update) => {
@@ -296,18 +202,12 @@ export function mountWorkbench<S extends GameState = GameState>(
     showEditor();
   }
 
-  const mergedHooks: GameHooks<S> = {
-    ...hooks,
-    solved: async (transition, ctx) => {
+  const runtimeHooks: GameHooks<S, A> = {
+    solved: () => {
       setStatus("Solved.", "ok");
-      await hooks?.solved?.(transition, ctx);
     },
-    closed: async (ctx) => {
-      try {
-        await hooks?.closed?.(ctx);
-      } finally {
-        if (!destroyed) returnToEditor();
-      }
+    closed: () => {
+      if (!destroyed) returnToEditor();
     },
   };
 
@@ -328,10 +228,9 @@ export function mountWorkbench<S extends GameState = GameState>(
     const task = (async () => {
       setStatus("");
       const text = editor.state.doc.toString();
-      let session: Session<S>;
+      let initialState: S;
       try {
-        const initialState = format.parse(text);
-        session = createSession(rules, initialState);
+        initialState = format.parse(text);
       } catch (error) {
         setStatus(errorMessage(error), "error");
         return;
@@ -347,9 +246,8 @@ export function mountWorkbench<S extends GameState = GameState>(
       updatePlayButton();
 
       try {
-        const handle = await play(session, {
-          presentation,
-          hooks: mergedHooks,
+        const handle = await play(game, initialState, {
+          hooks: runtimeHooks,
           keyboard: options.keyboard ?? true,
           container: playHost,
           resizeTo: playHost,
@@ -389,7 +287,6 @@ export function mountWorkbench<S extends GameState = GameState>(
     if (handle) await handle.destroy();
     editor.destroy();
     root.remove();
-    if (!doc.querySelector(".rigidity-workbench")) doc.getElementById(STYLE_ID)?.remove();
   }
 
   playButton.addEventListener("click", () => {

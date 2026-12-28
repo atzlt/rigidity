@@ -53,45 +53,39 @@ export interface WorkbenchHandle {
 Configuration for `mountWorkbench`.
 
 ```ts
-export interface WorkbenchOptions<S extends GameState = GameState> {
-  rules: Rules<S>;
+export interface WorkbenchOptions<S extends GameState, A> {
+  game: Game<S, A>;
   format: LevelFormat<S>;
   initialText: string;
-  presentation?: Presentation<S>;
-  hooks?: GameHooks<S>;
   language?: Extension;
   extensions?: Extension[];
   storageKey?: string;
   container?: HTMLElement;
-  title?: string;
   keyboard?: boolean;
 }
 ```
 
 **Member details**
 
-- `rules` — Rules used to build and drive sessions when the level is played.
+- `game` — Complete game definition passed unchanged to the embedded runtime.
 - `format` — Parser and optional printer for the level text.
 - `initialText` — Level text shown when no draft is stored.
-- `presentation` — Presentation forwarded to gameplay sessions.
-- `hooks` — Gameplay hooks forwarded by the embedded runtime.
 - `language` — Extra CodeMirror language extension (syntax highlighting, etc.).
 - `extensions` — Extra CodeMirror extensions appended after the built-ins.
 - `storageKey` — localStorage key for draft persistence; omit to disable.
-- `container` — Mount element. Defaults to a fixed full-screen root on `document.body`.
-- `title` — Title shown in the workbench toolbar.
+- `container` — Mount element. Defaults to `document.body`.
 - `keyboard` — Enable gameplay keyboard controls while playing. Defaults to true.
 
 ## Functions
 
 ### mountWorkbench
 
-CodeMirror 6 level workbench. Edits level text, validates by parsing and
-constructing a session, and mounts gameplay in place. Quitting gameplay
-returns to the editor with the text intact.
+CodeMirror 6 level workbench. Edits level text, validates by parsing, and
+mounts gameplay in the game's presentation. Quitting gameplay returns to the
+editor with the text intact. The host owns all page layout and styling.
 
 ```ts
-function mountWorkbench<S extends GameState = GameState>(
-  options: WorkbenchOptions<S>,
+function mountWorkbench<S extends GameState, A>(
+  options: WorkbenchOptions<S, A>,
 ): WorkbenchHandle;
 ```

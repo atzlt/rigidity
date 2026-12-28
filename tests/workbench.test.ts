@@ -1,71 +1,87 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Direction } from "../src/core";
 import { pushFormat, starterLevelText } from "../examples/minimal/level";
 import { pushPresentation } from "../examples/minimal/presentation";
 import { pushRules, type PushState } from "../examples/minimal/rules";
-import type { GameHooks } from "../src/pixi";
+import type { Game } from "../src/pixi";
 import { mountWorkbench, type WorkbenchHandle } from "../src/editor";
 
 const mock = vi.hoisted(() => ({
-  playCalls: [] as { session: unknown; options: any }[],
+  playCalls: [] as { game: unknown; initialState: unknown; options: any }[],
   hooks: null as any,
   ctx: null as any,
   session: null as any,
+  game: null as any,
   quitCalls: 0,
   destroyCalls: 0,
   hookErrors: [] as unknown[],
   playGate: null as Promise<void> | null,
 }));
 
-vi.mock("../src/pixi", () => ({
-  play: async (session: unknown, options: any = {}) => {
-    const hooks = options.hooks ?? {};
-    let runtime: { quit: ReturnType<typeof vi.fn> };
-    const ctx = {
-      session,
-      get runtime() {
-        return runtime;
-      },
-    };
-    runtime = {
-      quit: vi.fn(async () => {
-        mock.quitCalls++;
-        // Mirrors GameRuntime.quit: quit-hook errors are isolated and teardown still runs.
-        try {
-          await hooks.quit?.(ctx);
-        } catch (error) {
-          mock.hookErrors.push(error);
-        }
-        await hooks.closed?.(ctx);
-      }),
-    };
-    mock.playCalls.push({ session, options });
-    mock.hooks = hooks;
-    mock.ctx = ctx;
-    mock.session = session;
-    await hooks.start?.(ctx);
-    if (mock.playGate) await mock.playGate;
-    return {
-      session,
-      runtime,
-      destroy: vi.fn(async () => {
-        mock.destroyCalls++;
-      }),
-    };
-  },
-}));
+vi.mock("../src/pixi", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/pixi")>();
+  const { createSession } = await import("../src/core");
+  return {
+    ...actual,
+    play: async (game: any, initialState: any, options: any = {}) => {
+      const session = createSession(game.rules, initialState);
+      const hooks = options.hooks ?? {};
+      let runtime: { quit: ReturnType<typeof vi.fn> };
+      const ctx = {
+        session,
+        get runtime() {
+          return runtime;
+        },
+      };
+      runtime = {
+        quit: vi.fn(async () => {
+          mock.quitCalls++;
+          try {
+            await hooks.quit?.(ctx);
+          } catch (error) {
+            mock.hookErrors.push(error);
+          }
+          await hooks.closed?.(ctx);
+        }),
+      };
+      mock.playCalls.push({ game, initialState, options });
+      mock.hooks = hooks;
+      mock.ctx = ctx;
+      mock.session = session;
+      mock.game = game;
+      await hooks.start?.(ctx);
+      if (mock.playGate) await mock.playGate;
+      return {
+        session,
+        runtime,
+        destroy: vi.fn(async () => {
+          mock.destroyCalls++;
+          await hooks.closed?.(ctx);
+        }),
+      };
+    },
+  };
+});
 
 let handles: WorkbenchHandle[] = [];
 
+function testGame(overrides: Partial<Game<PushState, Direction>> = {}): Game<PushState, Direction> {
+  return {
+    rules: pushRules,
+    presentation: pushPresentation,
+    ...overrides,
+  };
+}
+
 function mount(
   initialText: string,
-  extra: Partial<Parameters<typeof mountWorkbench<PushState>>[0]> = {},
+  extra: Partial<Parameters<typeof mountWorkbench<PushState, Direction>>[0]> = {},
 ) {
   const handle = mountWorkbench({
-    rules: pushRules,
+    game: testGame(),
     format: pushFormat,
     initialText,
-    presentation: pushPresentation,
     ...extra,
   });
   handles.push(handle);
@@ -85,6 +101,7 @@ beforeEach(() => {
   mock.hooks = null;
   mock.ctx = null;
   mock.session = null;
+  mock.game = null;
   mock.quitCalls = 0;
   mock.destroyCalls = 0;
   mock.hookErrors = [];
@@ -118,27 +135,9 @@ describe("mountWorkbench", () => {
     expect(root.isConnected).toBe(true);
   });
 
-  it("parses, runs gameplay, reports solved, and returns to the editor on quit", async () => {
-    const events: string[] = [];
-    const userHooks: GameHooks<PushState> = {
-      start: () => {
-        events.push("start");
-      },
-      transition: () => {
-        events.push("transition");
-      },
-      solved: () => {
-        events.push("solved");
-      },
-      quit: () => {
-        events.push("quit");
-      },
-      closed: () => {
-        events.push("closed");
-      },
-    };
-
-    const handle = mount(starterLevelText, { hooks: userHooks });
+  it("parses, mounts the game, reports solved, and returns to the editor on quit", async () => {
+    const game = testGame();
+    const handle = mount(starterLevelText, { game });
     const root = handle.element;
     const status = root.querySelector<HTMLElement>(".rigidity-workbench__status")!;
     const playHost = root.querySelector<HTMLElement>(".rigidity-workbench__play-host")!;
@@ -150,12 +149,12 @@ describe("mountWorkbench", () => {
 
     expect(mock.playCalls).toHaveLength(1);
     const call = mock.playCalls[0];
-    expect(call.session).toBe(mock.session);
+    expect(call.game).toBe(game);
+    expect(call.initialState).toEqual(pushFormat.parse(starterLevelText));
     expect(call.options.keyboard).toBe(true);
     expect(call.options.container).toBe(playHost);
     expect(call.options.resizeTo).toBe(playHost);
-    expect(call.options.presentation).toBe(pushPresentation);
-    expect(events).toEqual(["start"]);
+    expect(call.options.hooks).toBeDefined();
     expect(editorPane.hidden).toBe(true);
     expect(playHost.hidden).toBe(false);
     expect(backButton.hidden).toBe(false);
@@ -164,28 +163,24 @@ describe("mountWorkbench", () => {
     expect("stop" in handle).toBe(false);
 
     const session = mock.session;
-    const step = (action: string) => {
+    const step = (action: Direction) => {
       const transition = session.dispatch(action);
       if (!transition) throw new Error(`unexpected rejection: ${action}`);
       return transition;
     };
 
-    await mock.hooks.transition(step("right"), mock.ctx);
+    step("right");
     expect(status.textContent).toBe("");
-    expect(status.dataset.kind).toBe("info");
 
     step("left");
     step("down");
     const final = step("right");
-    await mock.hooks.transition(final, mock.ctx);
     await mock.hooks.solved(final, mock.ctx);
     expect(status.textContent).toBe("Solved.");
     expect(status.dataset.kind).toBe("ok");
-    expect(events).toEqual(["start", "transition", "transition", "solved"]);
 
     await clickBack(root);
     expect(mock.quitCalls).toBe(1);
-    expect(events).toEqual(["start", "transition", "transition", "solved", "quit", "closed"]);
     expect(editorPane.hidden).toBe(false);
     expect(playHost.hidden).toBe(true);
     expect(backButton.hidden).toBe(true);
@@ -202,49 +197,15 @@ describe("mountWorkbench", () => {
         throw new Error("state exploded");
       },
     };
-    const handle = mountWorkbench({
-      rules: failingRules,
-      format: pushFormat,
-      initialText: starterLevelText,
-      presentation: pushPresentation,
+    const handle = mount(starterLevelText, {
+      game: testGame({ rules: failingRules }),
     });
-    handles.push(handle);
 
     await handle.run();
     expect(mock.playCalls).toHaveLength(0);
     const status = handle.element.querySelector<HTMLElement>(".rigidity-workbench__status")!;
     expect(status.dataset.kind).toBe("error");
     expect(status.textContent).toBe("state exploded");
-    expect(
-      handle.element.querySelector<HTMLElement>(".rigidity-workbench__play-host")!.hidden,
-    ).toBe(true);
-  });
-
-  it("forwards hooks and returns to the editor even when a game quit hook fails", async () => {
-    const events: string[] = [];
-    const handle = mount(starterLevelText, {
-      hooks: {
-        start: () => {
-          events.push("start");
-        },
-        quit: () => {
-          events.push("quit");
-          throw new Error("quit hook failed");
-        },
-        closed: () => {
-          events.push("closed");
-        },
-      },
-    });
-
-    await handle.run();
-    expect(events).toEqual(["start"]);
-    await clickBack(handle.element);
-    expect(events).toEqual(["start", "quit", "closed"]);
-    expect(mock.hookErrors).toHaveLength(1);
-    expect(handle.element.querySelector<HTMLElement>(".rigidity-workbench__editor")!.hidden).toBe(
-      false,
-    );
     expect(
       handle.element.querySelector<HTMLElement>(".rigidity-workbench__play-host")!.hidden,
     ).toBe(true);
@@ -301,6 +262,19 @@ describe("mountWorkbench", () => {
     setItem.mockRestore();
   });
 
+  it("emits host-styled semantic DOM without injecting styles or a title", async () => {
+    const handle = mount(starterLevelText);
+    const root = handle.element;
+    expect(root.querySelector(".rigidity-workbench__title")).toBeNull();
+    expect(document.getElementById("rigidity-workbench-style")).toBeNull();
+    const injectedText = [...document.querySelectorAll("style")]
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    expect(injectedText).not.toContain("rigidity-workbench");
+    expect(root.querySelector(".rigidity-workbench__status")?.getAttribute("role")).toBe("status");
+    expect(root.querySelector(".rigidity-workbench__play")?.textContent).toBe("Play");
+  });
+
   it("calls the underlying handle destroy when the workbench is destroyed", async () => {
     const handle = mount(starterLevelText);
     await handle.run();
@@ -308,7 +282,6 @@ describe("mountWorkbench", () => {
     expect(mock.destroyCalls).toBe(1);
     expect(handle.element.isConnected).toBe(false);
     expect(document.getElementById("rigidity-workbench-style")).toBeNull();
-    // Idempotent destroy.
     await handle.destroy();
     expect(mock.destroyCalls).toBe(1);
   });

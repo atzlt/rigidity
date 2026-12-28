@@ -1,19 +1,18 @@
 # 4. Move the player
 
-Time to make the puzzle move. In this chapter you will validate the action, check the target cell, mutate the draft, and return a `transition` delta. You will also use `Session.dispatch` directly in tests.
+Time to make the puzzle move. In this chapter you will use the typed action `Direction`, check the target cell, mutate the draft, and return a `transition` delta. You will also use typed `Session.dispatch` directly in tests.
 
 ## Write the first `step`
 
 Open `src/rules.ts`, add the needed helpers to the import list, and replace the `step` stub with the following:
 
 ```ts
-import { defineRules, entityById, isDirection, isWalkable, stepPos } from "rigidity/core";
+import { entityById, isWalkable, stepPos } from "rigidity/core";
 
-// ... the rest of src/rules.ts stays the same ...
+// src/rules.ts already imports defineRules and Direction and declares:
+// export const pushRules = defineRules<PushState, Direction>({ ...step, isSolved })
 
   step(draft, action) {
-    if (!isDirection(action)) return null;
-
     const player = entityById(draft, draft.playerId);
     if (!player) return null;
 
@@ -27,7 +26,7 @@ import { defineRules, entityById, isDirection, isWalkable, stepPos } from "rigid
 
 Read the function from top to bottom as three phases:
 
-1. **Validate.** An action that is not one of `"up" | "down" | "left" | "right"` is rejected. The player must exist, and the cell one step away must be walkable. Returning `null` at any point discards the draft.
+1. **Validate.** The action is already typed as `Direction` (`"up" | "down" | "left" | "right"`) by `Rules<PushState, Direction>`, so there is no runtime action-shape guard. The player must exist, and the cell one step away must be walkable. Returning `null` at any point discards the draft.
 2. **Mutate.** Once the move is known to be accepted, `player.pos = target` updates the draft.
 3. **Describe.** The returned array contains one delta. `{ type: "transition", id, to: { pos } }` is the conventional delta the default animator knows how to move.
 
@@ -69,10 +68,10 @@ describe("moving the player", () => {
     expect(session.historyLength).toBe(0);
   });
 
-  it("rejects unknown actions", () => {
+  it("records only accepted actions in history", () => {
     const session = freshSession();
-    expect(session.dispatch("dance")).toBeNull();
-    expect(session.historyLength).toBe(0);
+    session.dispatch("right");
+    expect(session.historyLength).toBe(1);
   });
 });
 ```

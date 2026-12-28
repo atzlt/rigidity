@@ -1,16 +1,14 @@
 import { Application } from "pixi.js";
-import { createSession, Session, type GameState, type Rules } from "../core";
-import { GameRuntime, type GameRuntimeOptions, type Rect } from "./runtime";
-import { resolveTheme } from "./theme";
-import type { Presentation } from "./view";
+import type { ColorSource } from "pixi.js";
+import type { GameState, Session } from "../core";
+import type { Game } from "./game";
+import type { Rect } from "./projection";
+import { GameRuntime, type GameHooks, type GameRuntimeOptions } from "./runtime";
 
-/**
- * Options for `play()`. The wrapper creates the Pixi application and fills in
- * the stage and default viewport; most other fields mirror `GameRuntimeOptions`.
- */
-export interface PlayOptions<S extends GameState = GameState> extends Omit<
-  GameRuntimeOptions<S>,
-  "session" | "stage" | "viewport"
+/** Options for `play()`. The wrapper creates the Pixi application and stage. */
+export interface PlayOptions<S extends GameState, A> extends Omit<
+  GameRuntimeOptions<S, A>,
+  "game" | "initialState" | "stage" | "viewport"
 > {
   /** Element the canvas is appended to. Defaults to `document.body`. */
   container?: HTMLElement;
@@ -18,16 +16,18 @@ export interface PlayOptions<S extends GameState = GameState> extends Omit<
   resizeTo?: Window | HTMLElement | null;
   /** Explicit viewport in app pixels. Defaults to the full app screen. */
   viewport?: Rect;
+  /** Host-owned canvas background color. */
+  background?: ColorSource;
   /** Called after the runtime finished teardown and the app was destroyed. */
   onClosed?: () => void;
 }
 
 /** Controls for an application mounted by `play()`. */
-export interface GameHandle<S extends GameState = GameState> {
+export interface GameHandle<S extends GameState, A> {
   app: Application;
-  session: Session<S>;
-  runtime: GameRuntime<S>;
-  /** Tears down the runtime (running `closed`) and destroys the app. Idempotent. */
+  session: Session<S, A>;
+  runtime: GameRuntime<S, A>;
+  /** Tears down the runtime and destroys the app. Idempotent. */
   destroy(): Promise<void>;
 }
 
@@ -41,38 +41,14 @@ function isElementTarget(target: unknown): target is HTMLElement {
 }
 
 /**
- * Convenience entry point for prototypes: owns a full-window Pixi application,
- * creates a session for an initial game state (or accepts a pre-built session),
- * and mounts a `GameRuntime` over the whole screen.
+ * Convenience entry point: owns a Pixi application, creates a session from the
+ * game definition and initial state, and mounts a `GameRuntime`.
  */
-export function play<S extends GameState>(
-  rules: Rules<S>,
+export async function play<S extends GameState, A>(
+  game: Game<S, A>,
   initialState: S,
-  options?: PlayOptions<S>,
-): Promise<GameHandle<S>>;
-export function play<S extends GameState>(
-  session: Session<S>,
-  options?: PlayOptions<S>,
-): Promise<GameHandle<S>>;
-export async function play<S extends GameState>(
-  rulesOrSession: Rules<S> | Session<S>,
-  initialStateOrOptions?: S | PlayOptions<S>,
-  maybeOptions?: PlayOptions<S>,
-): Promise<GameHandle<S>> {
-  let session: Session<S>;
-  let options: PlayOptions<S>;
-
-  if (rulesOrSession instanceof Session) {
-    session = rulesOrSession as Session<S>;
-    options = (initialStateOrOptions as PlayOptions<S> | undefined) ?? {};
-  } else {
-    options = maybeOptions ?? {};
-    session = createSession(rulesOrSession, initialStateOrOptions as S);
-  }
-
-  const presentation: Presentation<S> = options.presentation ?? {};
-  const theme = resolveTheme(presentation.theme);
-
+  options: PlayOptions<S, A> = {},
+): Promise<GameHandle<S, A>> {
   const container = options.container;
   const doc = container?.ownerDocument ?? (typeof document !== "undefined" ? document : undefined);
   if (!doc) throw new Error("play requires a browser document");
@@ -83,7 +59,7 @@ export async function play<S extends GameState>(
 
   const app = new Application();
   await app.init({
-    background: theme.background,
+    ...(options.background !== undefined ? { background: options.background } : {}),
     antialias: true,
     autoDensity: true,
     resolution: win?.devicePixelRatio || 1,
@@ -101,33 +77,9 @@ export async function play<S extends GameState>(
     height: app.screen.height,
   };
 
-  const userClosed = options.hooks?.closed;
-  const userOnClosed = options.onClosed;
+  let appDestroyed = false;
   let stopResize: (() => void) | null = null;
 
-  const runtime = new GameRuntime<S>({
-    session,
-    stage: app.stage,
-    presentation,
-    viewport: initialViewport,
-    hooks: {
-      ...options.hooks,
-      closed: async (ctx) => {
-        stopResize?.();
-        stopResize = null;
-        try {
-          await userClosed?.(ctx);
-        } finally {
-          cleanupApp();
-          userOnClosed?.();
-        }
-      },
-    },
-    keyboard: options.keyboard,
-    keyboardTarget: options.keyboardTarget,
-  });
-
-  let appDestroyed = false;
   function cleanupApp(): void {
     stopResize?.();
     stopResize = null;
@@ -135,6 +87,36 @@ export async function play<S extends GameState>(
       appDestroyed = true;
       app.destroy({ removeView: true }, { children: true });
     }
+  }
+
+  const userClosed = options.hooks?.closed;
+  const userOnClosed = options.onClosed;
+  const hooks: GameHooks<S, A> = {
+    ...options.hooks,
+    closed: async (ctx) => {
+      try {
+        await userClosed?.(ctx);
+      } finally {
+        cleanupApp();
+        userOnClosed?.();
+      }
+    },
+  };
+
+  let runtime: GameRuntime<S, A>;
+  try {
+    runtime = new GameRuntime<S, A>({
+      game,
+      initialState,
+      stage: app.stage,
+      viewport: initialViewport,
+      hooks,
+      keyboard: options.keyboard,
+      keyboardTarget: options.keyboardTarget,
+    });
+  } catch (error) {
+    cleanupApp();
+    throw error;
   }
 
   if (followScreen) {
@@ -176,7 +158,6 @@ export async function play<S extends GameState>(
     if (elementTarget && ObserverCtor) {
       observer = new ObserverCtor(() => {
         if (appDestroyed) return;
-        // Pixi only listens to window resize; keep element targets in sync too.
         app.resize();
         sync();
       });
@@ -184,8 +165,9 @@ export async function play<S extends GameState>(
     }
 
     stopResize = () => {
-      if (windowListener && windowTarget)
+      if (windowListener && windowTarget) {
         windowTarget.removeEventListener("resize", windowListener);
+      }
       observer?.disconnect();
       windowListener = null;
       observer = null;
@@ -202,7 +184,7 @@ export async function play<S extends GameState>(
 
   return {
     app,
-    session,
+    session: runtime.session,
     runtime,
     async destroy() {
       await runtime.unmount();

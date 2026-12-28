@@ -6,35 +6,112 @@ Source: `src/pixi/layers.ts`
 
 ## Interfaces
 
-### LayerInstance
+### BoardLayerOptions
 
-Live instance returned by a layer factory. The runtime owns its container.
+Options for the built-in board layer.
 
 ```ts
-export interface LayerInstance<S extends GameState = GameState> {
-  container: Container;
-  update?(state: S, transition?: Transition<S>): void;
+export interface BoardLayerOptions {
+  fill?: ColorSource;
+  gridColor?: ColorSource;
+  gridAlpha?: number;
+  gridWidth?: number;
+}
+```
+
+**Member details**
+
+- `fill` — Fill color for walkable cells.
+- `gridColor` — Grid stroke color.
+- `gridAlpha` — Grid stroke opacity; 0 disables grid lines.
+- `gridWidth` — Grid stroke width in pixels.
+
+### CustomLayerDefinition
+
+Custom layer factory and lifecycle.
+
+```ts
+export interface CustomLayerDefinition<S extends GameState, A> {
+  create(ctx: VisualContext<S>): Layer<S, A>;
+}
+```
+
+### EntityLayerDefinition
+
+Built-in layer definition that displays a selected set of entity visuals.
+
+```ts
+export interface EntityLayerDefinition<S extends GameState> {
+  readonly kind: "entity-layer";
+  readonly include: (entity: Entity, state: S) => boolean;
+}
+```
+
+### EntityLayerOptions
+
+Options for the built-in entity layer.
+
+```ts
+export interface EntityLayerOptions<S extends GameState> {
+  include?: (entity: Entity, state: S) => boolean;
+}
+```
+
+**Member details**
+
+- `include` — Selects the entities displayed by this entity layer. Defaults to all entities.
+
+### Layer
+
+Live layer instance. The runtime owns its root placement in the scene stack.
+
+```ts
+export interface Layer<S extends GameState, A> {
+  readonly root: Container;
+  update?(state: S, transition?: Transition<S, A>): void;
+  layout?(projection: Projection): void;
   destroy?(): void;
 }
 ```
 
 **Member details**
 
+- `root` — Pixi subtree painted in stage pixels.
 - `update` — Called on mount and with the after-state during reconcile and finalize.
-- `destroy` — Cleanup hook called before the layer container is destroyed.
+- `layout` — Called when the projection changes and pixel geometry must be rebuilt.
+- `destroy` — Releases layer-local resources when the layer is destroyed.
 
-### LayerSpec
+## Type aliases
 
-Factory and stacking band for a custom board layer.
+### LayerDefinition
+
+Definition of one entry in the presentation's ordered layer stack.
 
 ```ts
-export interface LayerSpec<S extends GameState = GameState> {
-  zIndex?: number;
-  create(ctx: ViewContext<S>): LayerInstance<S>;
-}
+export type LayerDefinition<S extends GameState, A> =
+  CustomLayerDefinition<S, A> | EntityLayerDefinition<S>;
 ```
 
-**Member details**
+## Functions
 
-- `zIndex` — Layer stacking band; defaults to `LAYER_Z_DEFAULT`.
-- `create` — Creates the layer's display objects; called once on mount.
+### boardLayer
+
+Built-in board layer: fills walkable cells and draws the grid using the
+active projection. Its style is owned by the layer, not a global theme.
+
+```ts
+function boardLayer<S extends GameState, A>(
+  options: BoardLayerOptions = {},
+): CustomLayerDefinition<S, A>;
+```
+
+### entityLayer
+
+Built-in entity layer definition. Each occurrence creates an independent
+layer instance; `include` selects which entities belong to it.
+
+```ts
+function entityLayer<S extends GameState>(
+  options: EntityLayerOptions<S> = {},
+): EntityLayerDefinition<S>;
+```

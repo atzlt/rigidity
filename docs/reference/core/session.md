@@ -13,7 +13,7 @@ unbounded undo history, solved status, and the transitions returned by
 `dispatch`, `undo`, and `reset`.
 
 ```ts
-export class Session<S extends GameState = GameState, A = string>
+export class Session<S extends GameState, A>
 ```
 
 **Members**
@@ -101,7 +101,7 @@ One accepted state change. `before` and `after` are full state snapshots;
 `deltas` carry the ordered effects used by a runtime or animator.
 
 ```ts
-export interface Transition<S extends GameState = GameState, A = string> {
+export interface Transition<S extends GameState, A> {
   kind: TransitionKind;
   action?: A;
   before: S;
@@ -136,7 +136,7 @@ Creates a session from a rules object and an initial game state. Prefer
 this over calling the `Session` constructor directly.
 
 ```ts
-function createSession<S extends GameState, A = string>(
+function createSession<S extends GameState, A>(
   rules: Rules<S, A>,
   initialState: S,
 ): Session<S, A>;

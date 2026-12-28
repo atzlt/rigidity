@@ -74,7 +74,7 @@ export function isUpdateDelta(delta: Delta): delta is UpdateDelta {
  * The logical rules of one game over its state type `S`. Rules mutate only
  * the draft passed to `step`.
  */
-export interface Rules<S extends GameState = GameState, A = string> {
+export interface Rules<S extends GameState, A> {
   /**
    * Applies one action to a mutable draft of the state.
    * Returns `null` when the action is rejected, otherwise the ordered deltas
@@ -91,6 +91,6 @@ export interface Rules<S extends GameState = GameState, A = string> {
  * Identity helper that gives a typed `Rules` object without changing its runtime value.
  * @param rules The rules implementation.
  */
-export function defineRules<S extends GameState, A = string>(rules: Rules<S, A>): Rules<S, A> {
+export function defineRules<S extends GameState, A>(rules: Rules<S, A>): Rules<S, A> {
   return rules;
 }

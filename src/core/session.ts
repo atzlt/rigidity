@@ -10,7 +10,7 @@ export type TransitionKind = "step" | "undo" | "reset";
  * One accepted state change. `before` and `after` are full state snapshots;
  * `deltas` carry the ordered effects used by a runtime or animator.
  */
-export interface Transition<S extends GameState = GameState, A = string> {
+export interface Transition<S extends GameState, A> {
   kind: TransitionKind;
   action?: A;
   before: S;
@@ -75,7 +75,7 @@ function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
  * unbounded undo history, solved status, and the transitions returned by
  * `dispatch`, `undo`, and `reset`.
  */
-export class Session<S extends GameState = GameState, A = string> {
+export class Session<S extends GameState, A> {
   private readonly rules: Rules<S, A>;
   private readonly cloneState: (state: S) => S;
   private readonly past: S[] = [];
@@ -185,7 +185,7 @@ export class Session<S extends GameState = GameState, A = string> {
  * Creates a session from a rules object and an initial game state. Prefer
  * this over calling the `Session` constructor directly.
  */
-export function createSession<S extends GameState, A = string>(
+export function createSession<S extends GameState, A>(
   rules: Rules<S, A>,
   initialState: S,
 ): Session<S, A> {

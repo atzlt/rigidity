@@ -64,3 +64,105 @@ body {
 .demo-stage canvas {
   display: block;
 }
+
+.rigidity-workbench {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.rigidity-workbench [hidden] {
+  display: none !important;
+}
+
+.rigidity-workbench__editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rigidity-workbench__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #111a2b;
+  border-bottom: 1px solid #22304a;
+}
+
+.rigidity-workbench__hint {
+  margin-left: auto;
+  color: #8fa3bf;
+  font-size: 12px;
+}
+
+.rigidity-workbench__play {
+  background: #2b6cb0;
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rigidity-workbench__play:hover:not(:disabled) {
+  background: #3182ce;
+}
+
+.rigidity-workbench__play:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.rigidity-workbench__code {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rigidity-workbench__status {
+  padding: 5px 12px;
+  background: #0e1728;
+  border-top: 1px solid #22304a;
+  color: #8fa3bf;
+  font-size: 12px;
+  min-height: 18px;
+  white-space: pre-wrap;
+}
+
+.rigidity-workbench__status[data-kind="error"] {
+  color: #ff8b8b;
+}
+
+.rigidity-workbench__status[data-kind="ok"] {
+  color: #7ee0a3;
+}
+
+.rigidity-workbench__play-host {
+  position: absolute;
+  inset: 0;
+  background: #0b1220;
+  overflow: hidden;
+}
+
+.rigidity-workbench__back {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  background: rgba(17, 26, 43, 0.9);
+  color: #e8eef7;
+  border: 1px solid #2c3f5e;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rigidity-workbench__back:hover {
+  background: #1a2740;
+}

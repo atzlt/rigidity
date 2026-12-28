@@ -22,98 +22,100 @@ Or declare them in the host's `package.json`:
 }
 ```
 
-Then run `npm install`. Your code imports the package's three entry points by name:
+Then run `npm install`. Imports use the package's entry points by name:
 
 ```ts
 import { defineRules, createSession } from "rigidity/core";
-import { play, GameRuntime } from "rigidity/pixi";
+import { play, GameRuntime, createDefaultAnimator } from "rigidity/pixi";
 // Lazily in editor routes:
 const { mountWorkbench } = await import("rigidity/editor");
 ```
 
-No TypeScript `paths` or bundler aliases are required. TypeScript with `"moduleResolution": "bundler"` reads the package's `exports` map, and Vite compiles the package's TypeScript source as part of your build. `pixi.js` and `gsap` are peer dependencies: the host installs them, which also supplies your code's Pixi/GSAP types. Rigidity's own dependencies (`lodash`, and CodeMirror packages used only by the editor entry) are installed automatically with the package.
+No TypeScript `paths` or bundler aliases are required. TypeScript with `"moduleResolution": "bundler"` reads the package `exports` map, and Vite compiles the package's TypeScript source as part of your build. `pixi.js` and `gsap` are peer dependencies installed by the host, which also supplies their types. Rigidity's own dependencies (`lodash`, and CodeMirror packages used only by the editor entry) are installed automatically with the package.
 
-Rigidity targets Vite-compatible bundlers that can compile TypeScript source from installed packages. If you use another bundler or build chain, make sure it can process `.ts` files from `node_modules/rigidity` (or add an equivalent transpilation step for that package); there is no separate prebuilt JS export.
+Rigidity targets Vite-compatible bundlers that compile TypeScript source from installed packages. Other build chains need equivalent handling for `.ts` files from `node_modules/rigidity`; there is no separate prebuilt JS export.
 
 ## One copy of shared dependencies
 
-PixiJS and GSAP keep module-level state/classes that must come from one copy in your bundle. Install them once in the host with version ranges compatible with Rigidity's peer ranges. With npm/pnpm/yarn hoisting there is normally a single copy under your project's `node_modules`; no extra configuration is needed.
+PixiJS and GSAP keep module-level state/classes that should come from one copy in the bundle. Install them once in the host with versions compatible with Rigidity's peer ranges. With normal npm/pnpm/yarn hoisting there is one copy under the project's `node_modules`; no extra configuration is required.
 
-If your dependency tree ends up with multiple versions or copies (for example because another package depends on a different major version), align the versions and verify with `npm ls pixi.js gsap` (or your package manager's equivalent). Avoid duplicating their code through vendoring or unrelated aliases. The goal is one resolved copy of each package, which is the default for a normal install.
+If the dependency tree has multiple versions or copies (for example another package pins a different major), align versions and verify with `npm ls pixi.js gsap`. Avoid vendoring or unrelated aliases; the goal is one resolved copy of each package.
 
 ## Host ownership and entry points
 
 The host owns:
 
-- the Pixi `Application` (unless using `play()`), stage, HUD, menus, level select, and responsive layout;
+- the Pixi `Application` (unless using `play()`), stage, HUD, menus, level select, page CSS, and responsive layout;
+- canvas background color and external page/title styling;
 - asset preloading and texture/alias registration;
-- level loading/selection and any progression, settings, or game-wide history;
-- constructing initial game states and sessions, and deciding when to mount or quit.
+- level loading/selection and progression, settings, or game-wide history;
+- constructing initial game state, knowing `Game<S, A>`, and deciding when to mount/quit;
+- styling the workbench's semantic DOM.
 
-Rigidity's runtime owns the board subtree inside its viewport, entity/layer views, overlays, input listeners on the configured target, animations, and hooks.
+Rigidity's runtime owns the game scene subtree inside its viewport: projection, ordered layers, entity visuals and hosts, input listeners on the configured target, animations, presentation lifecycle, and hooks.
 
-Use `rigidity/core` in headless tests/tools without loading Pixi; use `rigidity/pixi` for gameplay presentation; import `rigidity/editor` lazily when an editor is available. The editor entry is separate so gameplay-only bundles don't include CodeMirror.
+Use `rigidity/core` in headless tests/tools without loading Pixi; use `rigidity/pixi` for gameplay presentation; import `rigidity/editor` lazily when an editor is available. The editor entry is separate so gameplay-only bundles do not include CodeMirror.
 
-For host layout, construct `GameRuntime` with a stage and a viewport rectangle and forward resize events with `setViewport`. For a full-window prototype, `play()` creates the application and tracks resizes for you. See [chapter 11](./11-runtime-and-input.md).
+For host layout, construct `GameRuntime` with a stage and viewport rectangle and forward resize events with `setViewport`. For standalone applications, `play()` creates the application and tracks resizes by default. See [chapter 11](./11-runtime-and-input.md).
 
 ## Assets
 
-Entity art is always supplied by the host (sprite textures or factory drawing); Rigidity does not fetch or generate art. Common patterns:
+Entity art and layer drawings are always supplied by the host/game; Rigidity does not fetch or generate art. Common patterns:
 
-- Preload textures with Pixi `Assets` and pass aliases or `Texture` instances into sprite specs. `ViewContext.texture` checks Pixi's `Assets` cache for aliases and falls back to `Texture.from(ref)`; an explicit `await Assets.load(...)` before mounting avoids race conditions.
+- Preload textures with Pixi `Assets` and pass aliases or `Texture` instances into sprite specs. `VisualContext.texture` checks Pixi's `Assets` cache for aliases and falls back to `Texture.from(ref)`; explicitly `await Assets.load(...)` before mounting avoids race conditions.
 - Bundle images as static assets and reference them with relative URLs or import URLs, registering aliases in a Pixi manifest/bundle if desired.
 - Pack many sprite images into a spritesheet for production to reduce HTTP requests. This is a host build concern; Rigidity resolves the aliases/textures you provide.
-- Remember relative URLs in static builds (see below). Avoid absolute `/assets/...` paths that break when the game is served from a subpath.
+- Remember relative URLs in static builds. Avoid absolute `/assets/...` paths that break under subpaths.
 
-Pixi `Application.init` background etc. is handled by `play()` using the resolved presentation theme background; the runtime draws its own board background rect within the viewport. If your host creates its own app, initialize it with the desired canvas/background settings.
+Canvas background and page CSS are host-owned. `play()` accepts a `background?: ColorSource` option passed to Pixi `Application.init`. If your host creates its own application, initialize background/renderer options there. Board appearance comes from `boardLayer` options or custom layers, not a global theme.
 
 ## Levels
 
-Level text is host data. Its flow is `text → format.parse → initial state S → createSession/play`. Common ways to supply text:
+Level text is host data. Its flow is `text → format.parse → initial state S → GameRuntime/play`. Common ways to supply text:
 
-- **Bundle static levels eagerly:** `import levelText from "./levels/01.sdb?raw"` (Vite `?raw`) bundles the text into the main JS. This eliminates per-level network fetches and is a good default for small games with static levels. A generated index can import all level files eagerly.
-- **Lazy import level chunks:** use dynamic imports per level/chapter if initial bundle size matters more than request count; each chunk fetch is still a normal relative asset URL.
-- **Fetch at runtime:** call your own API/server or load a file relative to the page; parse the response with `format.parse`. Rigidity does no level fetching itself.
-- **Editor-authored localStorage drafts:** use the workbench `storageKey`; the host decides whether to export/save drafts elsewhere.
+- **Bundle static levels eagerly:** `import levelText from "./levels/01.sdb?raw"` (Vite `?raw`) bundles text into main JS. Good for small games with static levels.
+- **Lazy import level chunks:** use dynamic imports per level/chapter when initial bundle size matters more than request count; chunks remain normal relative asset URLs.
+- **Fetch at runtime:** call your own API/server or load a file relative to the page; parse with `format.parse`. Rigidity does not fetch levels.
+- **Editor-authored localStorage drafts:** use workbench `storageKey`; host decides whether to export/save elsewhere.
 
-Keep parsing at the boundary and handle parse/session-creation exceptions in host UI (the workbench does this for its own status bar). When bundling levels into JS, make sure the source text is available at build time and tests/typecheck still cover parsers/rules separately.
+Keep parsing at the boundary and handle parse/session-creation exceptions in host UI. The workbench does this in its status bar. When bundling levels into JS, make sure source text is available at build time and tests/typecheck cover parsers/rules separately.
 
 ## Static deployment
 
 Rigidity targets static HTML5 deployments. For reliable hosting under arbitrary paths (including itch.io zips and nested subpaths):
 
-- Set Vite's `base: "./"` in the host build so generated HTML references `./assets/...` relative to the page location.
-- Avoid root-absolute URLs (`/assets/...`, `/levels/...`) in HTML, CSS, JS fetches, or runtime URLs. Use relative URLs or bundled imports. If your host uses routing, prefer hash or query routing rather than `location.pathname` assumptions.
-- Package `index.html` at the archive root with the asset directory alongside it. Hosts that serve the zip from a nested path will then load resources correctly.
-- Serve over HTTP(S) or a static file server; opening `index.html` via `file://` won't work because ES modules/canvas assets are subject to file URL restrictions.
-- A host packaging script can build `dist/`, reject root-relative asset references (a grep for `="/` or `url(/` in built output catches most issues), and zip the output with `index.html` at the root. Keep the packaging check in your own build pipeline.
+- Set Vite's `base: "./"` so generated HTML references `./assets/...` relative to the page.
+- Avoid root-absolute URLs (`/assets/...`, `/levels/...`) in HTML, CSS, JS fetches, or runtime URLs. Use relative URLs or bundled imports. Prefer hash/query routing over `location.pathname` assumptions.
+- Package `index.html` at archive root with the asset directory alongside it.
+- Serve over HTTP(S) or a static file server; `file://` fails due to ES module/canvas asset restrictions.
+- A host packaging script can build `dist/`, reject root-relative asset references, and zip output with `index.html` at the root. Keep this check in the host pipeline.
 
-Source maps, minification, and chunk splitting are standard Vite/host concerns. Dynamic imports (like the editor entry) produce separate chunks fetched relative to the base; verify your static host preserves relative URLs and MIME types for JS/assets.
+Source maps, minification, and chunk splitting are standard Vite/host concerns. Dynamic imports like the editor entry produce separate relative chunks; verify the static host preserves MIME types and relative URLs.
 
 ## Testing integration
 
 Useful host-level checks:
 
 - Import `rigidity/core` in headless Vitest and test rules/sessions directly (no DOM/Pixi).
-- Import `rigidity/pixi` in jsdom/browser tests or a smoke script; mount a runtime with a fixed presentation and assert actions/view updates.
-- Build the production bundle with `base: "./"`, serve `dist/` from a nested path, and smoke test load, input, undo/reset, a solve, workbench open/error/play/quit (if editor included), and network/console output for missing assets or root-relative fetches.
-- Verify a single installed version of Pixi/GSAP (`npm ls pixi.js gsap`) if you have other dependencies that might pin different versions.
+- Import `rigidity/pixi` in jsdom/browser tests or a smoke script; mount a runtime with a fixed presentation/projection and assert actions, layer order, projection/host positions, and lifecycle ordering.
+- Build the production bundle with `base: "./"`, serve `dist/` from a nested path, and smoke test load, input, undo/reset, a solve, workbench open/error/play/quit (if editor included), and console/network output for missing assets or root-relative fetches.
+- Verify one installed version of Pixi/GSAP (`npm ls pixi.js gsap`) when other dependencies might pin versions.
 
 ## Common pitfalls
 
-- **Forgetting peer dependencies.** Install `pixi.js` and `gsap` explicitly. If your package manager warns about unmet peers, resolve them in the host rather than relying on accidental transitive installs.
-- **Publishing/runtime tooling that expects prebuilt JS.** This package exposes TypeScript source entry points; use a bundler that compiles them (Vite/Vitest do by default) or add transpilation for `node_modules/rigidity`. For TypeScript, use `moduleResolution: "bundler"` or another resolver that understands `exports`.
-- **Duplicate Pixi/GSAP versions.** Install compatible versions and check your package manager's resolution. Don't vendor copies or split their imports.
-- **Hard-coded root URLs breaking itch.io/nested hosting.** Use `base: "./"`, relative imports, and hash/query routing.
-- **Eagerly bundling everything.** Level text is usually small and worth eager bundling to avoid network requests; images/spritesheets and the editor (CodeMirror) are better split or packed. Measure bundle size vs requests for your game.
-- **Serving `file://`.** Use a local static server during development/build preview.
-- **Importing the editor eagerly.** `import { mountWorkbench } from "rigidity/editor"` pulls CodeMirror into the initial bundle; dynamic import keeps it in a separate chunk.
+- **Forgetting peer dependencies.** Install `pixi.js` and `gsap` explicitly. Resolve peer warnings in the host.
+- **Publishing/runtime tooling expecting prebuilt JS.** This package exposes TypeScript source entry points; use a bundler that compiles them (Vite/Vitest by default) or add transpilation. Use a resolver that understands `exports`.
+- **Duplicate Pixi/GSAP versions.** Install compatible versions and check resolution. Do not vendor copies or split imports.
+- **Hard-coded root URLs breaking nested hosting.** Use `base: "./"`, relative imports, and hash/query routing.
+- **Eagerly bundling everything.** Level text is usually worth eager bundling; images/spritesheets and editor (CodeMirror) are better split/packed. Measure bundle size vs requests.
+- **Serving `file://`.** Use local static server for dev/build preview.
+- **Importing the editor eagerly.** `import { mountWorkbench } from "rigidity/editor"` pulls CodeMirror into the initial bundle; dynamic import keeps it separate.
 
 ## Summary
 
 - Install `rigidity`, `pixi.js`, and `gsap` as project dependencies; import from `rigidity/core`, `rigidity/pixi`, and lazily `rigidity/editor`.
-- No path aliases, `paths` mappings, or special bundler config are required with a Vite/TypeScript setup.
-- The host owns application/stage/HUD/assets/level selection; bundle level text or fetch it as host code, preload or pack textures, lazy-load the editor.
-- Static deployment: `base: "./"`, relative URLs, static server, `index.html` at zip root; test from a nested path.
+- No path aliases, `paths` mappings, or special bundler config are required with Vite/TypeScript.
+- The host owns application/stage/background/HUD/assets/page CSS/level selection; Rigidity owns projection, layers, visuals, animation, input, hooks, and presentation lifecycle.
+- Static deployment: `base: "./"`, relative URLs, static server, `index.html` at zip root; test from nested path.
 
 Next, [chapter 15](./15-boundaries.md) lists deliberate limits and extension points.

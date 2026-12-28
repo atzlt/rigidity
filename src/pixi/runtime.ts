@@ -1,5 +1,6 @@
-import { Assets, Container, Graphics, Point, Texture } from "pixi.js";
+import { Assets, Container, Texture } from "pixi.js";
 import {
+  createSession,
   gridHeight,
   gridWidth,
   type Entity,
@@ -7,117 +8,129 @@ import {
   type Session,
   type Transition,
 } from "../core";
-import { createDefaultAnimator, type Animator, type AnimatorContext } from "./animator";
-import { isEditableTarget, resolveKeymap, type Keymap } from "./input";
-import { createCellOverlay, type CellOverlayHandle } from "./overlays";
-import { resolveTheme, type ResolvedTheme } from "./theme";
-import { createEntityView } from "./views";
 import {
-  ENTITY_LAYER_Z,
-  ENTITY_Z_PER_ROW,
-  FLOOR_Z,
-  GRID_Z,
-  LAYER_Z_DEFAULT,
-  OVERLAY_Z_DEFAULT,
-  type EntityView,
-  type FallbackMode,
-  type Presentation,
+  createDefaultAnimator,
+  type Animator,
+  type AnimatorContext,
+  type AnimatorFactory,
+} from "./animator";
+import type { Game } from "./game";
+import { isEditableTarget, type InputBindings } from "./input";
+import {
+  boardLayer,
+  entityLayer,
+  type EntityLayerDefinition,
+  type Layer,
+  type LayerDefinition,
+} from "./layers";
+import { fitProjection, type Projection, type ProjectionFactory, type Rect } from "./projection";
+import type { Presentation } from "./presentation";
+import {
+  createEntityVisual,
+  type EntityHandle,
   type TextureRef,
-  type ViewContext,
-} from "./view";
-import type { LayerInstance } from "./layers";
-
-/** An axis-aligned rectangle in stage-local pixels. */
-export interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+  type VisualContext,
+} from "./visual";
 
 /** A value that may be returned directly or through a promise. */
 export type Awaitable<T> = T | Promise<T>;
 
-/** Session and runtime passed to every lifecycle hook. */
-export interface GameContext<S extends GameState = GameState> {
-  session: Session<S>;
-  runtime: GameRuntime<S>;
+/** Session and runtime passed to lifecycle hooks and presentation callbacks. */
+export interface GameContext<S extends GameState, A> {
+  session: Session<S, A>;
+  runtime: GameRuntime<S, A>;
 }
 
-/** Optional lifecycle callbacks; each may be synchronous or asynchronous. */
-export interface GameHooks<S extends GameState = GameState> {
-  /** After mount, before input is enabled. */
-  start?(ctx: GameContext<S>): Awaitable<void>;
+/** Optional runtime lifecycle callbacks; each may be synchronous or asynchronous. */
+export interface GameHooks<S extends GameState, A> {
+  /** After mount and presentation `enter`, before input is enabled. */
+  start?(ctx: GameContext<S, A>): Awaitable<void>;
   /** After each step, undo, or reset has been applied and animated. */
-  transition?(transition: Transition<S>, ctx: GameContext<S>): Awaitable<void>;
-  /** After the transition that solved the level finished animating. */
-  solved?(transition: Transition<S>, ctx: GameContext<S>): Awaitable<void>;
+  transition?(transition: Transition<S, A>, ctx: GameContext<S, A>): Awaitable<void>;
+  /** After the solved presentation has finished. */
+  solved?(transition: Transition<S, A>, ctx: GameContext<S, A>): Awaitable<void>;
   /** Immediately when quit is requested, before teardown. Cancels animations. */
-  quit?(ctx: GameContext<S>): Awaitable<void>;
-  /** After input is detached, views are destroyed, and cleanup is done. */
-  closed?(ctx: GameContext<S>): Awaitable<void>;
+  quit?(ctx: GameContext<S, A>): Awaitable<void>;
+  /** After input is detached, visuals are destroyed, and cleanup is done. */
+  closed?(ctx: GameContext<S, A>): Awaitable<void>;
 }
 
 /** Constructor options for `GameRuntime`. The host owns the stage and HUD. */
-export interface GameRuntimeOptions<S extends GameState = GameState> {
-  session: Session<S>;
-  /** Host Pixi container the board is mounted into. */
+export interface GameRuntimeOptions<S extends GameState, A> {
+  game: Game<S, A>;
+  initialState: S;
+  /** Host Pixi container the scene is mounted into. */
   stage: Container;
-  /** Visual definitions, layers, overlays, animator, and keymap. */
-  presentation?: Presentation<S>;
-  /** Area of the stage in stage-local pixels where the board is laid out. */
+  /** Area of the stage in stage-local pixels used by the projection. */
   viewport: Rect;
-  /** Optional lifecycle hooks. */
-  hooks?: GameHooks<S>;
+  /** Optional runtime lifecycle hooks. */
+  hooks?: GameHooks<S, A>;
   /** Attach keyboard controls. Defaults to true. */
   keyboard?: boolean;
   /** Element/window that receives keyboard listeners. Defaults to `window`. */
   keyboardTarget?: EventTarget;
 }
 
-interface LayerEntry<S extends GameState> {
-  instance: LayerInstance<S>;
+interface HostEntry<S extends GameState, A> extends EntityHandle<S, A> {
+  entity: Entity;
+  stateIndex: number;
+  layer: RuntimeEntityLayer<S>;
+  pending: boolean;
+  keep: boolean;
 }
 
-interface OverlayEntry<S extends GameState> {
-  handle: CellOverlayHandle<S>;
+interface RuntimeCustomLayer<S extends GameState, A> {
+  kind: "custom";
+  root: Container;
+  instance: Layer<S, A>;
+}
+
+interface RuntimeEntityLayer<S extends GameState> {
+  kind: "entity";
+  root: Container;
+  include: (entity: Entity, state: S) => boolean;
+}
+
+type RuntimeLayer<S extends GameState, A> = RuntimeCustomLayer<S, A> | RuntimeEntityLayer<S>;
+
+function isEntityLayerDefinition<S extends GameState, A>(
+  definition: LayerDefinition<S, A>,
+): definition is EntityLayerDefinition<S> {
+  return "kind" in definition && definition.kind === "entity-layer";
 }
 
 /**
- * Mounts a session's board into a host stage. Handles input, view
- * reconciliation, animation, hooks, and viewport layout; the host owns the
- * Pixi Application and any HUD outside `viewport`.
+ * Mounts a session's visuals into a host stage. Handles input, projection,
+ * layers, entity visual reconciliation, animation, presentation lifecycle, and
+ * runtime hooks; the host owns the Pixi Application and any HUD.
  */
-export class GameRuntime<S extends GameState = GameState> {
+export class GameRuntime<S extends GameState, A> {
   /** The session driven by this runtime. */
-  readonly session: Session<S>;
+  readonly session: Session<S, A>;
 
+  private readonly presentation: Presentation<S, A>;
+  private readonly hooks: GameHooks<S, A>;
+  private readonly bindings: InputBindings<A>;
   private readonly stage: Container;
-  private readonly hooks: GameHooks<S>;
-  private readonly presentation: Presentation<S>;
-  private readonly theme: ResolvedTheme;
-  private readonly keymap: Keymap;
-  private readonly fallback: FallbackMode;
-  private readonly cellSize: number;
-  private readonly ctx: GameContext<S>;
+  private readonly projectionFactory: ProjectionFactory;
+  private readonly ctx: GameContext<S, A>;
   private readonly keyboardEnabled: boolean;
   private readonly keyboardTarget: EventTarget | null;
+  private readonly shared = new Map<unknown, unknown>();
 
   private readonly root = new Container();
-  private readonly background = new Graphics();
-  private readonly board = new Container();
-  private readonly floor = new Graphics();
-  private readonly grid = new Graphics();
-  private readonly entityLayer = new Container();
-  private readonly viewMap = new Map<number, EntityView<S>>();
-  private readonly pendingRemoval = new Set<number>();
+  private readonly layers: RuntimeLayer<S, A>[] = [];
+  private readonly hosts = new Map<number, HostEntry<S, A>>();
+  private pendingRemoval: HostEntry<S, A>[] = [];
 
-  private viewCtx: ViewContext<S> | null = null;
-  private layers: LayerEntry<S>[] = [];
-  private overlays: OverlayEntry<S>[] = [];
-  private animator: Animator<S> | null = null;
-
+  private visualContext!: VisualContext<S>;
+  private currentProjection!: Projection;
+  private columns = 0;
+  private rows = 0;
   private viewport: Rect;
+  private animator: Animator<S, A> | null = null;
+
+  private sceneBuilt = false;
   private mounted = false;
   private ready = false;
   private closing = false;
@@ -130,27 +143,17 @@ export class GameRuntime<S extends GameState = GameState> {
   private keyboardAttached = false;
 
   /** Creates a runtime; call `mount()` to build the scene and attach input. */
-  constructor(options: GameRuntimeOptions<S>) {
-    this.session = options.session;
-    this.stage = options.stage;
+  constructor(options: GameRuntimeOptions<S, A>) {
+    this.presentation = options.game.presentation;
     this.hooks = options.hooks ?? {};
-    this.presentation = options.presentation ?? {};
-    this.theme = resolveTheme(this.presentation.theme);
-    this.keymap = resolveKeymap(this.presentation.keymap);
-    this.fallback = this.presentation.fallback ?? "placeholder";
-    this.cellSize = this.theme.cellWidth;
+    this.session = createSession(options.game.rules, options.initialState);
+    this.bindings = this.presentation.input ?? {};
+    this.stage = options.stage;
+    this.projectionFactory = this.presentation.projection ?? fitProjection();
     this.keyboardEnabled = options.keyboard ?? true;
     this.keyboardTarget = options.keyboardTarget ?? (typeof window !== "undefined" ? window : null);
     this.viewport = { ...options.viewport };
     this.ctx = { session: this.session, runtime: this };
-
-    this.board.sortableChildren = true;
-    this.entityLayer.sortableChildren = true;
-    this.floor.zIndex = FLOOR_Z;
-    this.grid.zIndex = GRID_Z;
-    this.entityLayer.zIndex = ENTITY_LAYER_Z;
-    this.board.addChild(this.floor, this.grid, this.entityLayer);
-    this.root.addChild(this.background, this.board);
   }
 
   /** The current state of the underlying session. */
@@ -173,9 +176,14 @@ export class GameRuntime<S extends GameState = GameState> {
     return this.viewport;
   }
 
-  /** The live view for an entity id, if it currently has one. */
-  viewOf(entityId: number): EntityView<S> | undefined {
-    return this.viewMap.get(entityId);
+  /** The active logical-to-screen projection. */
+  get projection(): Projection {
+    return this.currentProjection;
+  }
+
+  /** Live handle for an entity id, if it currently has a visual host. */
+  entity(entityId: number): EntityHandle<S, A> | undefined {
+    return this.hosts.get(entityId);
   }
 
   /** Game actions wait until any running transition and its hooks have settled. */
@@ -200,160 +208,204 @@ export class GameRuntime<S extends GameState = GameState> {
     return Texture.from(ref);
   };
 
-  private createViewContext(): ViewContext<S> {
-    const session = this.session;
-    const map = session.state.map;
-    return {
-      theme: this.theme,
-      shared: new Map(),
-      cellSize: this.cellSize,
-      gridWidth: gridWidth(map),
-      gridHeight: gridHeight(map),
-      board: this.board,
-      get state() {
-        return session.state;
-      },
-      cellToWorld: (x, y) => new Point(x * this.cellSize, y * this.cellSize),
-      cellCenter: (x, y) => new Point((x + 0.5) * this.cellSize, (y + 0.5) * this.cellSize),
-      texture: this.resolveTexture,
-    };
+  private computeProjection(state: S): Projection {
+    this.columns = gridWidth(state.map);
+    this.rows = gridHeight(state.map);
+    return this.projectionFactory({
+      viewport: { ...this.viewport },
+      columns: this.columns,
+      rows: this.rows,
+    });
   }
 
   private buildScene(): void {
-    this.viewCtx = this.createViewContext();
-    this.drawBoard(this.session.state.map);
+    const context = {
+      shared: this.shared,
+      texture: this.resolveTexture,
+    } as VisualContext<S>;
+    Object.defineProperties(context, {
+      projection: { get: () => this.currentProjection, enumerable: true },
+      state: { get: () => this.session.state, enumerable: true },
+    });
+    this.visualContext = context;
+    this.currentProjection = this.computeProjection(this.session.state);
 
-    for (const spec of this.presentation.layers ?? []) {
-      const instance = spec.create(this.viewCtx);
-      instance.container.zIndex = spec.zIndex ?? LAYER_Z_DEFAULT;
-      this.board.addChild(instance.container);
-      this.layers.push({ instance });
-      instance.update?.(this.session.state, undefined);
+    const definitions: LayerDefinition<S, A>[] = this.presentation.layers ?? [
+      boardLayer<S, A>(),
+      entityLayer<S>(),
+    ];
+
+    for (const definition of definitions) {
+      if (isEntityLayerDefinition(definition)) {
+        const layerRoot = new Container();
+        layerRoot.sortableChildren = true;
+        this.root.addChild(layerRoot);
+        const layer: RuntimeEntityLayer<S> = {
+          kind: "entity",
+          root: layerRoot,
+          include: definition.include,
+        };
+        this.layers.push(layer);
+      } else {
+        const instance = definition.create(this.visualContext);
+        this.root.addChild(instance.root);
+        this.layers.push({ kind: "custom", root: instance.root, instance });
+      }
     }
 
-    for (const spec of this.presentation.overlays ?? []) {
-      const handle = createCellOverlay(spec, this.theme);
-      handle.container.zIndex = spec.zIndex ?? OVERLAY_Z_DEFAULT;
-      this.board.addChild(handle.container);
-      this.overlays.push({ handle });
-      handle.update(this.session.state, undefined);
+    const state = this.session.state;
+    for (let index = 0; index < state.entities.length; index++) {
+      const entity = state.entities[index];
+      const layer = this.layerForEntity(entity, state);
+      if (!layer) continue;
+      this.createHost(entity, layer, state, index, undefined);
     }
 
-    const animatorCtx: AnimatorContext<S> = {
-      theme: this.theme,
-      cellSize: this.cellSize,
-      context: this.viewCtx,
-      session: this.session,
-      views: this.viewMap,
-      positionOf: (entity) => new Point(entity.pos.x * this.cellSize, entity.pos.y * this.cellSize),
-      snap: (state) => this.snap(state),
-    };
-    const animatorFactory = this.presentation.animator ?? createDefaultAnimator;
+    this.updateCustomLayers(state, undefined);
+    this.sortEntityLayers(state);
+
+    const animatorCtx = {
+      shared: this.shared,
+      entity: (id: number) => this.hosts.get(id),
+    } as AnimatorContext<S, A>;
+    Object.defineProperty(animatorCtx, "projection", {
+      get: () => this.currentProjection,
+      enumerable: true,
+    });
+    const animatorFactory: AnimatorFactory<S, A> =
+      this.presentation.animator ?? createDefaultAnimator<S, A>();
     this.animator = animatorFactory(animatorCtx);
-
-    for (const entity of this.session.state.entities) {
-      this.addView(entity, this.session.state, undefined);
-    }
+    this.sceneBuilt = true;
   }
 
-  private drawBoard(map: boolean[][]): void {
-    const cell = this.cellSize;
-    const cols = gridWidth(map);
-    const rows = gridHeight(map);
-
-    this.floor.clear();
-    let hasFloor = false;
-    for (let y = 0; y < map.length; y++) {
-      const row = map[y];
-      for (let x = 0; x < row.length; x++) {
-        if (!row[x]) continue;
-        this.floor.rect(x * cell, y * cell, cell, cell);
-        hasFloor = true;
+  private layerForEntity(entity: Entity, state: S): RuntimeEntityLayer<S> | undefined {
+    let match: RuntimeEntityLayer<S> | undefined;
+    for (const layer of this.layers) {
+      if (layer.kind !== "entity") continue;
+      if (!layer.include(entity, state)) continue;
+      if (match) {
+        throw new Error(
+          `rigidity: entity ${entity.id} (${entity.type}) matches multiple entity layers`,
+        );
       }
+      match = layer;
     }
-    if (hasFloor) this.floor.fill({ color: this.theme.floor });
+    return match;
+  }
 
-    this.grid.clear();
-    if (cols > 0 && rows > 0 && this.theme.gridAlpha > 0) {
-      for (let x = 0; x <= cols; x++) {
-        this.grid.moveTo(x * cell, 0).lineTo(x * cell, rows * cell);
-      }
-      for (let y = 0; y <= rows; y++) {
-        this.grid.moveTo(0, y * cell).lineTo(cols * cell, y * cell);
-      }
-      this.grid.stroke({
-        width: 1,
-        color: this.theme.gridColor,
-        alpha: this.theme.gridAlpha,
-      });
-    }
+  private createHost(
+    entity: Entity,
+    layer: RuntimeEntityLayer<S>,
+    state: S,
+    stateIndex: number,
+    transition: Transition<S, A> | undefined,
+  ): HostEntry<S, A> {
+    const visual = createEntityVisual(
+      this.presentation.entityVisuals?.[entity.type],
+      this.visualContext,
+      entity,
+    );
+    const host = new Container();
+    host.addChild(visual.root);
+    const rect = this.currentProjection.cellRect(entity.pos.x, entity.pos.y);
+    host.position.set(rect.x, rect.y);
+    host.alpha = 1;
+    layer.root.addChild(host);
+
+    const entry: HostEntry<S, A> = {
+      id: entity.id,
+      host,
+      visual,
+      entity,
+      stateIndex,
+      layer,
+      pending: false,
+      keep: true,
+    };
+    this.hosts.set(entity.id, entry);
+    visual.update(entity, state, transition);
+    visual.layout?.(this.currentProjection);
+    return entry;
+  }
+
+  private destroyHost(entry: HostEntry<S, A>): void {
+    entry.visual.destroy?.();
+    entry.host.removeFromParent();
+    if (!entry.host.destroyed) entry.host.destroy({ children: true });
+    if (this.hosts.get(entry.id) === entry) this.hosts.delete(entry.id);
   }
 
   private destroyScene(): void {
-    this.viewMap.forEach((view) => this.destroyView(view));
-    this.viewMap.clear();
-    this.pendingRemoval.clear();
+    for (const entry of this.hosts.values()) this.destroyHost(entry);
+    this.hosts.clear();
+    this.pendingRemoval = [];
 
-    for (const entry of this.layers) {
-      entry.instance.destroy?.();
-      if (!entry.instance.container.destroyed) {
-        entry.instance.container.removeFromParent();
-        entry.instance.container.destroy({ children: true });
+    for (const layer of this.layers) {
+      if (layer.kind === "custom") {
+        layer.instance.destroy?.();
+      }
+      if (!layer.root.destroyed) {
+        layer.root.removeFromParent();
+        layer.root.destroy({ children: true });
       }
     }
-    this.layers = [];
-
-    for (const entry of this.overlays) entry.handle.destroy();
-    this.overlays = [];
+    this.layers.length = 0;
 
     this.animator = null;
-    this.viewCtx = null;
-
+    this.sceneBuilt = false;
     this.root.removeFromParent();
     if (!this.root.destroyed) this.root.destroy({ children: true });
   }
 
-  private destroyView(view: EntityView<S>): void {
-    view.destroy?.();
-    if (!view.container.destroyed) {
-      view.container.removeFromParent();
-      view.container.destroy({ children: true });
+  private sortEntityLayers(state: S): void {
+    const stateIndex = new Map(state.entities.map((entity, index) => [entity.id, index]));
+    const projection = this.currentProjection;
+
+    for (const layer of this.layers) {
+      if (layer.kind !== "entity") continue;
+      const entries = [...this.hosts.values()].filter((entry) => entry.layer === layer);
+      entries.sort((a, b) => {
+        const rowA = projection.cellRect(a.entity.pos.x, a.entity.pos.y).y;
+        const rowB = projection.cellRect(b.entity.pos.x, b.entity.pos.y).y;
+        if (rowA !== rowB) return rowA - rowB;
+        const orderA = a.visual.order?.(a.entity, state) ?? 0;
+        const orderB = b.visual.order?.(b.entity, state) ?? 0;
+        if (orderA !== orderB) return orderA - orderB;
+        const indexA = stateIndex.get(a.id) ?? a.stateIndex;
+        const indexB = stateIndex.get(b.id) ?? b.stateIndex;
+        if (indexA !== indexB) return indexA - indexB;
+        return a.id - b.id;
+      });
+      entries.forEach((entry, index) => {
+        entry.host.zIndex = index;
+      });
+      layer.root.sortChildren();
     }
   }
 
-  private addView(entity: Entity, state: S, transition: Transition<S> | undefined): void {
-    if (!this.viewCtx) return;
-    const definition = this.presentation.views?.[entity.type];
-    const view = createEntityView(definition, this.viewCtx, entity, this.fallback);
-    const container = view.container;
-    if (!view.preserveAlpha) container.alpha = 1;
-    this.entityLayer.addChild(container);
-    this.viewMap.set(entity.id, view);
-    this.updateView(view, entity, state, transition, false);
+  private updateCustomLayers(state: S, transition: Transition<S, A> | undefined): void {
+    for (const layer of this.layers) {
+      if (layer.kind === "custom") layer.instance.update?.(state, transition);
+    }
   }
 
-  private updateView(
-    view: EntityView<S>,
-    entity: Entity,
-    state: S,
-    transition: Transition<S> | undefined,
-    keepPosition: boolean,
-  ): void {
-    if (view.managed !== false) {
-      if (!keepPosition) {
-        view.container.position.set(entity.pos.x * this.cellSize, entity.pos.y * this.cellSize);
-      }
-      const bias = view.zBias?.(entity, state) ?? 0;
-      view.container.zIndex = entity.pos.y * ENTITY_Z_PER_ROW + bias;
+  private layoutScene(state: S): void {
+    const projection = this.currentProjection;
+    for (const layer of this.layers) {
+      if (layer.kind === "custom") layer.instance.layout?.(projection);
     }
-    view.update?.(entity, state, transition);
+    for (const entry of this.hosts.values()) {
+      const rect = projection.cellRect(entry.entity.pos.x, entry.entity.pos.y);
+      entry.host.position.set(rect.x, rect.y);
+      entry.visual.layout?.(projection);
+    }
+    this.sortEntityLayers(state);
   }
 
   private cancelAnimation(): void {
     this.animator?.cancel?.();
   }
 
-  /** Runs one lifecycle hook; failures are logged and never stop the pipeline. */
   private async runHook(name: string, hook: () => Awaitable<void> | undefined): Promise<void> {
     try {
       await hook();
@@ -362,66 +414,97 @@ export class GameRuntime<S extends GameState = GameState> {
     }
   }
 
-  /** Places all surviving views at their after-state positions and props. */
-  private snap(state: S): void {
-    for (const entity of state.entities) {
-      const view = this.viewMap.get(entity.id);
-      if (!view) continue;
-      if (!view.preserveAlpha) view.container.alpha = 1;
-      this.updateView(view, entity, state, undefined, false);
+  private async runLifecycle(
+    name: string,
+    callback: () => Awaitable<void> | undefined,
+  ): Promise<void> {
+    try {
+      await callback();
+    } catch (error) {
+      console.error(`rigidity: presentation ${name} failed`, error);
     }
   }
 
-  private reconcile(transition: Transition<S>): void {
+  private reconcile(transition: Transition<S, A>): void {
     const { before, after } = transition;
 
-    const afterIds = new Set(after.entities.map((entity) => entity.id));
-    this.pendingRemoval.clear();
-    for (const id of this.viewMap.keys()) {
-      if (!afterIds.has(id)) this.pendingRemoval.add(id);
+    const previousColumns = this.columns;
+    const previousRows = this.rows;
+    const afterColumns = gridWidth(after.map);
+    const afterRows = gridHeight(after.map);
+    if (afterColumns !== previousColumns || afterRows !== previousRows) {
+      this.currentProjection = this.computeProjection(after);
+      this.layoutScene(this.session.state);
     }
 
-    // Surviving views take their after-state props, but keep their before
-    // positions. Movement comes from transition deltas; finalize places all
-    // surviving views at their after-state positions.
+    for (const entry of this.hosts.values()) {
+      entry.pending = false;
+      entry.keep = false;
+    }
+    this.pendingRemoval = [];
+
     const previousById = new Map(before.entities.map((entity) => [entity.id, entity]));
+    const afterIndex = new Map(after.entities.map((entity, index) => [entity.id, index]));
 
     for (const entity of after.entities) {
+      const target = this.layerForEntity(entity, after);
+      if (!target) continue;
+
+      let existing = this.hosts.get(entity.id);
       const previous = previousById.get(entity.id);
-      const view = this.viewMap.get(entity.id);
-      if (!view) {
-        this.addView(entity, after, transition);
+
+      if (existing && (existing.layer !== target || existing.entity.type !== entity.type)) {
+        this.destroyHost(existing);
+        existing = undefined;
+      }
+
+      if (existing) {
+        existing.entity = entity;
+        existing.stateIndex = afterIndex.get(entity.id) ?? existing.stateIndex;
+        existing.keep = true;
+        if (!previous) {
+          const rect = this.currentProjection.cellRect(entity.pos.x, entity.pos.y);
+          existing.host.position.set(rect.x, rect.y);
+        }
+        existing.visual.update(entity, after, transition);
         continue;
       }
-      if (previous && previous.type !== entity.type) {
-        // Same id, different entity kind: replace the view definition.
-        this.destroyView(view);
-        this.viewMap.delete(entity.id);
-        this.addView(entity, after, transition);
-        continue;
-      }
-      this.updateView(view, entity, after, transition, previous !== undefined);
+
+      this.createHost(entity, target, after, afterIndex.get(entity.id) ?? 0, transition);
     }
 
-    for (const entry of this.overlays) entry.handle.update(after, transition);
-    for (const entry of this.layers) entry.instance.update?.(after, transition);
-  }
-
-  private finalize(transition: Transition<S>): void {
-    for (const id of this.pendingRemoval) {
-      const view = this.viewMap.get(id);
-      if (view) {
-        this.destroyView(view);
-        this.viewMap.delete(id);
+    for (const entry of this.hosts.values()) {
+      if (!entry.keep) {
+        entry.pending = true;
+        this.pendingRemoval.push(entry);
       }
     }
-    this.pendingRemoval.clear();
-    this.snap(transition.after);
-    for (const entry of this.overlays) entry.handle.update(transition.after, undefined);
-    for (const entry of this.layers) entry.instance.update?.(transition.after, undefined);
+
+    this.sortEntityLayers(after);
+    this.updateCustomLayers(after, transition);
   }
 
-  private async runTransition(transition: Transition<S>): Promise<void> {
+  private finalize(transition: Transition<S, A>): void {
+    for (const entry of this.pendingRemoval) {
+      if (entry.pending) {
+        entry.pending = false;
+        this.destroyHost(entry);
+      }
+    }
+    this.pendingRemoval = [];
+
+    for (const entry of this.hosts.values()) {
+      const rect = this.currentProjection.cellRect(entry.entity.pos.x, entry.entity.pos.y);
+      entry.host.position.set(rect.x, rect.y);
+      entry.host.alpha = 1;
+      entry.visual.update(entry.entity, transition.after, undefined);
+    }
+
+    this.sortEntityLayers(transition.after);
+    this.updateCustomLayers(transition.after, undefined);
+  }
+
+  private async runTransition(transition: Transition<S, A>): Promise<void> {
     const wasBusy = this.busy;
     const generation = ++this.generation;
     if (wasBusy) this.cancelAnimation();
@@ -442,6 +525,8 @@ export class GameRuntime<S extends GameState = GameState> {
       if (generation !== this.generation || this.closing) return;
 
       if (transition.kind === "step" && this.session.status === "solved") {
+        await this.runLifecycle("solved", () => this.presentation.lifecycle?.solved?.(this.ctx));
+        if (generation !== this.generation || this.closing) return;
         await this.runHook("solved", () => this.hooks.solved?.(transition, this.ctx));
       }
     } catch (error) {
@@ -452,7 +537,7 @@ export class GameRuntime<S extends GameState = GameState> {
   }
 
   /** Applies a game action. Returns null when rejected or while an animation is pending. */
-  dispatch(action: string): Transition<S> | null {
+  dispatch(action: A): Transition<S, A> | null {
     if (!this.canAct()) return null;
     const transition = this.session.dispatch(action);
     if (!transition) return null;
@@ -461,7 +546,7 @@ export class GameRuntime<S extends GameState = GameState> {
   }
 
   /** Undoes the last state change, interrupting an in-flight transition if needed. */
-  undo(): Transition<S> | null {
+  undo(): Transition<S, A> | null {
     if (!this.canControl()) return null;
     const transition = this.session.undo();
     if (!transition) return null;
@@ -470,7 +555,7 @@ export class GameRuntime<S extends GameState = GameState> {
   }
 
   /** Resets to the initial state, interrupting an in-flight transition if needed. */
-  reset(): Transition<S> | null {
+  reset(): Transition<S, A> | null {
     if (!this.canControl()) return null;
     const transition = this.session.reset();
     if (!transition) return null;
@@ -478,42 +563,16 @@ export class GameRuntime<S extends GameState = GameState> {
     return transition;
   }
 
-  /** Updates the host-provided board area and re-centers or rescales the board. */
+  /** Updates the host-provided board area and rebuilds the projection. */
   setViewport(viewport: Rect): void {
     this.viewport = { ...viewport };
-    if (this.viewCtx) this.applyLayout();
+    if (!this.sceneBuilt) return;
+    if (this.busy) this.cancelAnimation();
+    this.currentProjection = this.computeProjection(this.session.state);
+    this.layoutScene(this.session.state);
   }
 
-  private applyLayout(): void {
-    const { x, y, width, height } = this.viewport;
-    const cell = this.cellSize;
-
-    this.background.clear();
-    if (this.theme.backgroundAlpha > 0 && width > 0 && height > 0) {
-      this.background.rect(x, y, width, height).fill({
-        color: this.theme.background,
-        alpha: this.theme.backgroundAlpha,
-      });
-    }
-
-    const map = this.session.state.map;
-    const boardWidth = gridWidth(map) * cell;
-    const boardHeight = gridHeight(map) * cell;
-
-    let scale = 1;
-    if (this.theme.fit && boardWidth > 0 && boardHeight > 0 && width > 0 && height > 0) {
-      scale = Math.min(width / boardWidth, height / boardHeight, this.theme.maxScale);
-      if (!Number.isFinite(scale) || scale <= 0) scale = 1;
-    }
-
-    this.board.scale.set(scale);
-    this.board.position.set(
-      x + (width - boardWidth * scale) / 2,
-      y + (height - boardHeight * scale) / 2,
-    );
-  }
-
-  /** Builds the scene, attaches input, and runs the `start` hook. Idempotent. */
+  /** Builds the scene, attaches input, and runs the presentation enter + start hooks. Idempotent. */
   mount(): Promise<void> {
     if (this.mountPromise) return this.mountPromise;
     if (this.closed || this.closing) return Promise.resolve();
@@ -522,15 +581,23 @@ export class GameRuntime<S extends GameState = GameState> {
   }
 
   private async doMount(): Promise<void> {
-    this.buildScene();
-    this.applyLayout();
-    this.stage.addChild(this.root);
-    this.mounted = true;
-    if (this.keyboardEnabled) this.attachKeyboard();
+    try {
+      this.buildScene();
+      this.stage.addChild(this.root);
+      this.mounted = true;
+      if (this.keyboardEnabled) this.attachKeyboard();
 
-    await this.runHook("start", () => this.hooks.start?.(this.ctx));
-    if (this.mounted && !this.closing) {
-      this.ready = true;
+      await this.runLifecycle("enter", () => this.presentation.lifecycle?.enter?.(this.ctx));
+      if (this.closing) return;
+
+      await this.runHook("start", () => this.hooks.start?.(this.ctx));
+      if (this.mounted && !this.closing) {
+        this.ready = true;
+      }
+    } catch (error) {
+      if (this.sceneBuilt) this.destroyScene();
+      this.mounted = false;
+      throw error;
     }
   }
 
@@ -541,24 +608,24 @@ export class GameRuntime<S extends GameState = GameState> {
     if (isEditableTarget(event.target)) return;
 
     const key = event.key;
-    if (this.keymap.quit.includes(key)) {
+    if (this.bindings.quit?.includes(key)) {
       event.preventDefault();
       void this.quit();
       return;
     }
-    if (this.keymap.undo.includes(key)) {
+    if (this.bindings.undo?.includes(key)) {
       event.preventDefault();
       this.undo();
       return;
     }
-    if (this.keymap.reset.includes(key)) {
+    if (this.bindings.reset?.includes(key)) {
       event.preventDefault();
       this.reset();
       return;
     }
 
     if (!this.canAct()) return;
-    const action = this.keymap.actions[key];
+    const action = this.bindings.actions?.[key];
     if (action !== undefined) {
       event.preventDefault();
       this.dispatch(action);
@@ -578,38 +645,48 @@ export class GameRuntime<S extends GameState = GameState> {
   }
 
   private beginClosing(): void {
-    const wasBusy = this.busy;
     this.closing = true;
     this.ready = false;
     this.busy = true;
     this.generation++;
     this.detachKeyboard();
-    if (wasBusy) this.cancelAnimation();
+    this.cancelAnimation();
   }
 
-  private teardown(): Promise<void> {
+  private closeWithQuit(runQuit: boolean): Promise<void> {
     if (this.closePromise) return this.closePromise;
-    this.destroyScene();
-    this.mounted = false;
+    if (this.closed) return Promise.resolve();
+    this.beginClosing();
 
     this.closePromise = (async () => {
-      await this.runHook("closed", () => this.hooks.closed?.(this.ctx));
-      this.closed = true;
+      const hookAndLeave = async () => {
+        const quit = runQuit
+          ? this.runHook("quit", () => this.hooks.quit?.(this.ctx))
+          : Promise.resolve();
+        const leave = this.runLifecycle("leave", () =>
+          this.presentation.lifecycle?.leave?.(this.ctx),
+        );
+        await Promise.all([quit, leave]);
+      };
+
+      try {
+        await hookAndLeave();
+      } finally {
+        this.destroyScene();
+        this.mounted = false;
+        await this.runHook("closed", () => this.hooks.closed?.(this.ctx));
+        this.closed = true;
+      }
     })();
     return this.closePromise;
   }
 
-  /** Requests quit: runs the quit hook immediately, cancels animations, then tears down. */
+  /** Requests quit: runs quit hook and presentation leave, then tears down. */
   quit(): Promise<void> {
     if (this.quitPromise) return this.quitPromise;
     if (this.closePromise) return this.closePromise;
     if (this.closed) return Promise.resolve();
-
-    this.beginClosing();
-    this.quitPromise = (async () => {
-      await this.runHook("quit", () => this.hooks.quit?.(this.ctx));
-      await this.teardown();
-    })();
+    this.quitPromise = this.closeWithQuit(true);
     return this.quitPromise;
   }
 
@@ -618,8 +695,6 @@ export class GameRuntime<S extends GameState = GameState> {
     if (this.closePromise) return this.closePromise;
     if (this.quitPromise) return this.quitPromise;
     if (this.closed) return Promise.resolve();
-
-    this.beginClosing();
-    return this.teardown();
+    return this.closeWithQuit(false);
   }
 }

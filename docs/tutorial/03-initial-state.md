@@ -7,10 +7,10 @@ In this chapter you will define the push puzzle's rules over `PushState` and cre
 Create `src/rules.ts`:
 
 ```ts
-import { defineRules } from "rigidity/core";
+import { defineRules, type Direction } from "rigidity/core";
 import type { PushState } from "./state";
 
-export const pushRules = defineRules<PushState>({
+export const pushRules = defineRules<PushState, Direction>({
   // Temporary stubs: replaced in chapters 4 and 6.
   step() {
     return null;
@@ -22,13 +22,15 @@ export const pushRules = defineRules<PushState>({
 });
 ```
 
-`Rules<S>` needs only `step`, `isSolved`, and optional `clone`. It does not create or own the initial state; the host or parser supplies one. This keeps the rules focused on how actions change state and when the level is complete.
+`Rules<S, A>` needs only `step(draft, action)`, `isSolved`, and optional `clone`. Here `S` is `PushState` and `A` is `Direction`: the framework threads both types through `Session`, `Transition`, `Presentation`, and runtime dispatch, so `step` receives a checked direction directly. Rules do not create or own the initial state; the host/parser supplies one.
 
-`defineRules` is a typing helper: it returns the same rules object with the `S` type inferred.
+`defineRules<S, A>` is an identity typing helper: it returns the same rules object while preserving state and action types.
+
+`Direction` is a built-in union for four-way grid movement. A game with extra actions can define its own union, for example `Direction | "interact"`.
 
 ## Start a session from a state
 
-Rules operate through a `Session`, created with `createSession(rules, initialState)`. The session snapshots that initial state and exposes `dispatch`, `undo`, `reset`, `status`, and `state`.
+Rules operate through a typed `Session<S, A>`, created with `createSession(rules, initialState)`. The session snapshots that initial state and exposes `dispatch(action: A)`, `undo`, `reset`, `status`, and `state`. `createSession` infers `S` and `A` from `rules`.
 
 Create `src/rules.test.ts` with tests for the initial session:
 

@@ -24,7 +24,7 @@ interface GameState {
 `entities` holds live objects. Each entity has:
 
 - a numeric `id`, unique within the state and stable across steps;
-- a string `type`, used to pick a view definition;
+- a string `type`, used to pick an entity visual definition;
 - a `pos` cell position (`Point` with integer `x`/`y`);
 - any extra fields your rules need, such as a box's counter, a gate's open flag, or a switch's group.
 
@@ -66,7 +66,7 @@ The core package provides helpers for the common entity operations. They accept 
 | `removeEntity(state, id)`           | Removes and returns an entity, or `undefined`.        |
 | `nextEntityId(entities)`            | Computes a fresh id without adding an entity.         |
 
-Ids are assigned when the initial state is built. `addEntity` uses `nextEntityId`, which picks `max(id) + 1` starting from 1. Ids need to be stable and unique; the runtime matches views to entities by id on every transition. If you assign ids manually, keep the same guarantee.
+Ids are assigned when the initial state is built. `addEntity` uses `nextEntityId`, which picks `max(id) + 1` starting from 1. Ids need to be stable and unique; the runtime matches entity visuals to entities by id on every transition. If you assign ids manually, keep the same guarantee.
 
 ```ts
 const state: DungeonState = { map, entities: [], playerId: 0, turn: 0 };
@@ -82,18 +82,17 @@ const player = addEntity(state, {
 state.playerId = player.id;
 ```
 
-A rule may add or remove entities during `step`, not just at initialization. When an entity is added in a step, the runtime creates a view for it during reconcile at its after-state position and the default animator can fade it in if a `spawn` delta is emitted. When an entity is removed, its view remains visible until finalize and can fade out if a `despawn` delta is emitted. For a game that keeps a fixed cast of entities for a whole level (goals, reusable boxes), it is often simpler to keep them in state and hide them through a view's `visible`, `alpha`, or texture function instead of deleting and re-adding them; see [chapter 7](./07-entity-views.md).
+A rule may add or remove entities during `step`, not just at initialization. When an entity is added in a step, the runtime creates an entity visual for it during reconcile at its after-state position and the default animator can fade its host in if a `spawn` delta is emitted. When an entity is removed, its visual remains visible until finalize and can fade out if a `despawn` delta is emitted. For a game that keeps a fixed cast of entities for a whole level (goals, reusable boxes), it is often simpler to keep them in state and hide them through a visual's `visible`, alpha, or texture function instead of deleting and re-adding them; see [chapter 7](./07-entity-views.md).
 
 ## Geometry helpers
 
 Cell logic should not be trapped in ad-hoc coordinate arithmetic. The geometry module provides:
 
 - `Direction` = `"up" | "down" | "left" | "right"`, `DIRECTIONS`, and `DIRECTION_VECTOR`.
-- `isDirection(value)` to validate untrusted action strings.
 - `toVec(direction)` for a fresh unit `Point`, and `add(a, b)`, `stepPos(pos, direction)` for movement.
 - `samePos(a, b)` for coordinate equality.
 - `gridWidth`, `gridHeight`, `cellAt`, `inBounds`, `isWalkable` for safely reading ragged maps.
-- `maskToPoints(mask)` to turn a boolean grid into the cells that are true — useful for overlays, reachability, and initialization.
+- `maskToPoints(mask)` to turn a boolean grid into the cells that are true — useful for layer drawing, reachability, and initialization.
 - `bfs(options)` for generic breadth-first traversal and shortest paths.
 
 A `bfs` call needs a start node list, a neighbour function, a key function to deduplicate nodes, an optional filter, and an optional early-exit predicate. For a grid map, a node can simply be a `Point` and the key a string or numeric encoding:
@@ -125,17 +124,17 @@ result.path("4,1"); // Node[] | null, shortest path from any start
 
 ## The `Rules` object
 
-A game defines one object implementing `Rules<S>`:
+A game defines one object implementing `Rules<S, A>`, where `A` is the game's action type:
 
 ```ts
-interface Rules<S extends GameState = GameState> {
-  step(draft: S, action: string): Delta[] | null;
+interface Rules<S extends GameState, A> {
+  step(draft: S, action: A): Delta[] | null;
   isSolved(state: S): boolean;
   clone?(state: S): S;
 }
 ```
 
-`defineRules<S>(rules)` is an identity helper for type inference. There is no base class or rule registry: a game with a large rule set can split validation, movement, and effect generation into ordinary helper modules and call them from `step`.
+`defineRules<S, A>(rules)` is an identity helper for type inference. For example, `defineRules<PushState, Direction>({...})` or `defineRules<MyState, Direction | "interact">({...})`. There is no base class or rule registry: a game with a large rule set can split validation, movement, and effect generation into ordinary helper modules and call them from `step`.
 
 ### Initial state
 
@@ -151,24 +150,23 @@ const player = addEntity(initialState, { type: "player", pos: levelData.player.c
 initialState.playerId = player.id;
 ```
 
-Build the initial state from fresh arrays and points, add entities in a deterministic order, record any ids the rules need later, and initialize counters and flags. `createSession` snapshots that state into `session.initial` and works on a separate clone for `session.state`, so later host mutations do not affect the session. If constructing the initial state fails because of invalid semantics (a missing player, unreachable goal), throw before creating the session; the workbench and callers catch those errors before mounting anything.
+Build the initial state from fresh arrays and points, add entities in a deterministic order, record any ids the rules need later, and initialize counters and flags. `createSession` snapshots that state into `session.initial` and works on a separate clone for `session.state`, so later host mutations do not affect the session. If constructing the initial state fails because of invalid semantics (a missing player, unreachable goal), throw before creating the session; callers and the workbench catch those errors and present them to the author.
 
 ### `step(draft, action)`
 
-`step` is the heart of a game. It receives a mutable draft of the current state. Its two possible returns are contractually distinct:
+`step` is the heart of a game. It receives a mutable draft of the current state and an action already typed as `A`. Its two possible returns are contractually distinct:
 
 - `null` — reject the action. The draft is discarded by the session; no history, no transition, no animation.
 - `Delta[]` — accept the action, possibly with an empty array.
 
 A reliable way to structure `step` is **validate → mutate → describe**:
 
-1. **Validate** everything that can reject the action before trusting any state mutation: action syntax, bounds, blocked cells, resources, preconditions.
+1. **Validate** everything that can reject the action before trusting any state mutation: bounds, blocked cells, resources, preconditions. (Because actions are typed, action-shape validation belongs at external/untyped boundaries, not in `step`.)
 2. **Mutate** the draft to the accepted end state.
 3. **Describe** what changed by returning ordered deltas that match the accepted changes.
 
 ```ts
 step(draft, action) {
-  if (!isDirection(action)) return null; // validate syntax
   const player = entityById(draft, draft.playerId);
   if (!player) return null;
 
@@ -213,7 +211,7 @@ Keep it cheap and deterministic. The runtime calls `isSolved` via the session; i
 The default snapshot function is lodash `cloneDeep`. It handles plain objects, arrays, maps if configured, and Pixi `Point` instances used in state. Provide `clone` if your state contains custom data that needs explicit copying or if you want a faster specialized snapshot:
 
 ```ts
-const rules = defineRules<MyState>({
+const rules = defineRules<MyState, MyAction>({
   step(draft, action) {
     /* ... */
   },
@@ -232,11 +230,11 @@ const rules = defineRules<MyState>({
 
 The session treats `before`, `after`, and stored history snapshots as immutable after they are recorded; `clone` is what lets it safely store them while rules mutate a separate draft.
 
-## Actions are game-defined strings
+## Actions are game-defined and typed
 
-The framework passes action names as `string` to `step` and includes `Direction` helpers for grid movement. It does not define a fixed set of action names; a game can map arrow keys to `"left"`, or remap keyboard keys to `"shoot"`, `"interact"`, or other actions in its keymap. `isDirection` is a convenience for the common case, not a requirement.
+The action type `A` is a generic parameter threaded through `Rules<S, A>`, `Session<S, A>`, `Transition<S, A>`, `Presentation<S, A>`, `Game<S, A>`, runtime `dispatch(action: A)`, and `InputBindings<A>`. The core has no fixed action vocabulary and no `action: string`; grid games can use the provided `Direction` helpers (`Direction`, `DIRECTION_VECTOR`, `stepPos`, `toVec`) or define their own union (for example `Direction | "interact" | "undo-last"`).
 
-Treat your action vocabulary as your own API. Document it, validate it in `step`, and test unknown actions; remember that the current framework API uses strings for actions, but the framework does not promise that representation as an external compatibility contract for third-party code.
+Treat the action union as your own API. `step` narrows `action` with normal TypeScript switching/checking. Hosts map keyboard keys explicitly to typed actions in `Presentation.input`; there are no implicit defaults. If an untrusted external source supplies action values, validate them at that boundary before calling `session.dispatch`/`runtime.dispatch`.
 
 ## Testing rules without rendering
 
@@ -254,8 +252,8 @@ expect(transition?.deltas).toHaveLength(2);
 expect(session.state).toEqual(transition?.after);
 expect(session.canUndo).toBe(true);
 
-expect(session.dispatch("dance")).toBeNull();
-expect(session.historyLength).toBe(1);
+expect(session.dispatch("left")).not.toBeNull();
+expect(session.historyLength).toBe(2);
 ```
 
 Useful things to test for any rule set:
@@ -274,7 +272,7 @@ For a larger test suite, build small helper initial states instead of using one 
 - **Sharing mutable data between initial states.** Build fresh map arrays and points for each initial state; `createSession` clones what it receives, but two sessions must not share nested objects that the host later mutates.
 - **Creating ids by hand and colliding.** Use `addEntity` or `nextEntityId`.
 - **Storing entity object references in module scope.** They point at old snapshots after the first dispatch. Store ids and look up entities in the draft.
-- **Doing rendering work in `step`.** Rules must stay headless and deterministic. Presentation belongs in views, layers, and animators.
+- **Doing rendering work in `step`.** Rules must stay headless and deterministic. Presentation belongs in entity visuals, layers, and animators.
 - **Returning deltas that do not reflect the state change.** For a `step`, the state after `step` is authoritative; if a moved entity has no matching delta, it snaps at finalize instead of animating. Emit deltas deliberately.
 - **Assuming `isSolved` only gets called after movement.** It runs after every accepted action, undo, and reset; it should not depend on a particular previous state or side effects.
 

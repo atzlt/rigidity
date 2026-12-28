@@ -8,125 +8,194 @@ Source: `src/pixi/animator.ts`
 
 ### Animator
 
-Plays transitions for the runtime. Custom animators implement `play` and
-optionally `cancel` to stop an in-flight transition and resolve its promise.
+Plays transitions for the runtime.
 
 ```ts
-export interface Animator<S extends GameState = GameState> {
-  play(transition: Transition<S>): Promise<void>;
+export interface Animator<S extends GameState, A> {
+  play(transition: Transition<S, A>): Promise<void>;
   cancel?(): void;
 }
 ```
 
 **Member details**
 
-- `play` — Resolves once the transition's animation is finished or cancelled.
+- `play` — Resolves once the transition's motion finishes or is cancelled.
 - `cancel` — Cancels any in-flight animation and resolves its pending `play` promise.
 
 ### AnimatorContext
 
-Runtime services handed to an animator factory. The context stays live for
-the lifetime of the runtime's animator.
+Runtime services available to an animator factory.
 
 ```ts
-export interface AnimatorContext<S extends GameState = GameState> {
-  readonly theme: ResolvedTheme;
-  readonly cellSize: number;
-  readonly context: ViewContext<S>;
-  readonly session: Session<S>;
-  readonly views: ReadonlyMap<number, EntityView<S>>;
-  positionOf(entity: Entity): Point;
-  snap(state: S): void;
+export interface AnimatorContext<S extends GameState, A> {
+  readonly projection: Projection;
+  readonly shared: Map<unknown, unknown>;
+  entity(id: number): EntityHandle<S, A> | undefined;
 }
 ```
 
 **Member details**
 
-- `cellSize` — Cell size in board-local pixels.
-- `context` — The current view context (state, board, texture lookup).
-- `session` — The active session.
-- `views` — Live entity views keyed by entity id, including views pending removal.
-- `positionOf` — Board-local top-left position for an entity's cell.
-- `snap` — Immediately places every surviving view and applies its after-state props.
+- `projection` — Current logical-to-screen projection.
+- `shared` — Per-runtime scratch space shared with visuals and layers.
+- `entity` — Live entity handle keyed by entity id, including pending removals.
 
-### AnimatorDeltaContext
+### AnimatorTiming
 
-State and timeline passed to a custom delta handler.
+Timing values used by the default animator, in seconds.
 
 ```ts
-export interface AnimatorDeltaContext<S extends GameState = GameState> {
-  readonly timeline: gsap.core.Timeline;
-  readonly transition: Transition<S>;
-  view(id: number): EntityView<S> | undefined;
-  beforeEntity(id: number): Entity | undefined;
-  afterEntity(id: number): Entity | undefined;
+export interface AnimatorTiming {
+  move: number;
+  spawn: number;
+  remove: number;
+  ease: string;
 }
 ```
 
 **Member details**
 
-- `timeline` — Shared timeline owned by the default animator.
-- `view` — Live view for an entity id, including views pending removal.
-- `beforeEntity` — Entity snapshot before the transition.
-- `afterEntity` — Entity snapshot after the transition.
+- `move` — Duration of a moved entity or property tween.
+- `spawn` — Duration of a spawn fade.
+- `remove` — Duration of a despawn fade.
+- `ease` — GSAP ease used for movement and property tweens.
 
 ### DefaultAnimatorOptions
 
-Extension options for `createDefaultAnimator`.
+Options for {@link createDefaultAnimator}.
 
 ```ts
-export interface DefaultAnimatorOptions<S extends GameState = GameState> {
-  deltas?: Record<string, AnimatorDeltaHandler<S>>;
+export interface DefaultAnimatorOptions<S extends GameState, A> {
+  timing?: Partial<AnimatorTiming>;
+  motions?: Record<string, Motion<S, A>>;
 }
 ```
 
 **Member details**
 
-- `deltas` — Extra handlers keyed by delta type, checked before the built-in handlers.
+- `timing` — Overrides for the default timing values.
+- `motions` — Extra motions registered by delta type; entries override built-in keys.
 
-## Type aliases
+### MotionContext
 
-### AnimatorDeltaHandler
-
-Handles every delta with its `type`; runs in delta order on the shared timeline.
+Per-transition services passed to a motion handler.
 
 ```ts
-export type AnimatorDeltaHandler<S extends GameState = GameState> = (
-  delta: Delta,
-  api: AnimatorDeltaContext<S>,
-) => void;
+export interface MotionContext<S extends GameState, A> {
+  readonly timeline: gsap.core.Timeline;
+  readonly transition: Transition<S, A>;
+  readonly projection: Projection;
+  readonly timing: AnimatorTiming;
+  entity(id: number): EntityHandle<S, A> | undefined;
+  beforeEntity(id: number): Entity | undefined;
+  afterEntity(id: number): Entity | undefined;
+  tweenProperty(
+    id: number,
+    property: string,
+    binding: VisualPropertyBinding,
+    from: number,
+    to: number,
+  ): void;
+}
 ```
+
+**Member details**
+
+- `timeline` — Shared GSAP timeline owned by the default animator.
+- `entity` — Live entity handle, including entities pending removal.
+- `beforeEntity` — Entity snapshot before the transition.
+- `afterEntity` — Entity snapshot after the transition.
+- `tweenProperty` — Tweens a declared visual property binding once, from `from` to `to`.
+
+## Type aliases
 
 ### AnimatorFactory
 
 Creates an animator from the runtime context.
 
 ```ts
-export type AnimatorFactory<S extends GameState = GameState> = (
-  ctx: AnimatorContext<S>,
-) => Animator<S>;
+export type AnimatorFactory<S extends GameState, A> = (
+  ctx: AnimatorContext<S, A>,
+) => Animator<S, A>;
+```
+
+### DefaultAnimatorFactory
+
+Callable animator factory returned by `createDefaultAnimator`, with registration.
+
+```ts
+export type DefaultAnimatorFactory<S extends GameState, A> = AnimatorFactory<S, A> & {
+  register(type: string, motion: Motion<S, A>): DefaultAnimatorFactory<S, A>;
+};
+```
+
+### Motion
+
+Handles every delta with its `type` on the default animator's timeline.
+
+```ts
+export type Motion<S extends GameState, A> = (delta: Delta, ctx: MotionContext<S, A>) => void;
 ```
 
 ## Functions
 
 ### createDefaultAnimator
 
-Default delta animator: tweens `transition` deltas (`pos` and view-declared
-tweenable properties), fades `spawn`/`despawn` deltas, and automatically
-tweens every changed view-tween binding named by a delta's entity id. Other
-deltas are ignored. Positions and props not covered by a delta are snapped in
-finalize. `options.deltas` extends the animator with game-specific delta
-handlers that share its timeline, so they compose with the built-in tweening
-and cancellation.
+Creates the extensible default delta animator. Built-in motions handle
+`transition`, `spawn`, and `despawn`; call `register(type, motion)` to add
+new delta types or replace existing ones.
 
 **Parameters**
 
-- `ctx` — Runtime context supplied by `GameRuntime`.
-- `options` — Optional per-delta-type handler overrides.
+- `options` — Timing overrides and initial extra motions.
 
 ```ts
-function createDefaultAnimator<S extends GameState>(
-  ctx: AnimatorContext<S>,
-  options: DefaultAnimatorOptions<S> = {},
-): Animator<S>;
+function createDefaultAnimator<S extends GameState, A>(
+  options: DefaultAnimatorOptions<S, A> = {},
+): DefaultAnimatorFactory<S, A>;
+```
+
+### despawnMotion
+
+Default motion for `despawn` deltas: fade the runtime host out.
+
+```ts
+function despawnMotion<S extends GameState, A>(
+  delta: Delta,
+  ctx: MotionContext<S, A>,
+): void;
+```
+
+### spawnMotion
+
+Default motion for `spawn` deltas: fade the runtime host in.
+
+```ts
+function spawnMotion<S extends GameState, A>(delta: Delta, ctx: MotionContext<S, A>): void;
+```
+
+### transitionMotion
+
+Default motion for `transition` deltas: move to projected cells and tween targets.
+
+```ts
+function transitionMotion<S extends GameState, A>(
+  delta: Delta,
+  ctx: MotionContext<S, A>,
+): void;
+```
+
+## Variables
+
+### DEFAULT_ANIMATOR_TIMING
+
+Default timing for the built-in motions.
+
+```ts
+export const DEFAULT_ANIMATOR_TIMING: AnimatorTiming = {
+  move: 0.1,
+  spawn: 0.18,
+  remove: 0.12,
+  ease: "power1.out",
+};
 ```

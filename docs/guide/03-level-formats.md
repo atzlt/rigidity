@@ -12,7 +12,7 @@ A level exists in two forms in Rigidity's model:
 A host may use intermediate data structures inside a parser or level builder — arrays of points, a JSON schema, a grid — but those are implementation details. The framework APIs only see the resulting state.
 
 ```text
-text ──format.parse──▶ initial game state S ──createSession/play──▶ rules/runtime
+text ──format.parse──▶ initial game state S ──GameRuntime/play──▶ rules/runtime
 ```
 
 The parser itself lives in the host (or alongside the game code). The workbench receives it as a `LevelFormat<S>` value from the `rigidity/editor` entry:
@@ -102,7 +102,7 @@ state.playerId = created.id;
 return state;
 ```
 
-The returned value is the initial state passed to `createSession(rules, state)` or `play(rules, state, ...)`. `createSession` snapshots it and clones a working state, so the parser does not need to hand out session-owned snapshots. Build fresh arrays and points anyway; do not share mutable containers between states you create.
+The returned value is the initial state passed to `createSession(rules, state)` in headless code or as `initialState` to `GameRuntime`/`play(game, state, ...)`. The session snapshots it and clones a working state, so the parser does not need to hand out session-owned snapshots. Build fresh arrays and points anyway; do not share mutable containers between states you create.
 
 If a game needs programmatic levels in tests or tools, skip text: construct the same state object directly and pass it to `createSession`. Text parsing is only needed when a human or workbench edits text.
 
@@ -124,15 +124,13 @@ If a format cannot be inverted cleanly, omit `stringify`; the workbench only cal
 
 ## Errors and the workbench
 
-Parse errors are ordinary exceptions. When `mountWorkbench` runs:
+Parse errors are ordinary exceptions. When `mountWorkbench.run()` runs:
 
 1. It calls `format.parse(text)`.
-2. It calls `createSession(rules, parsedState)`.
-3. If either throws, it displays `error.message` in the status bar with error styling and does not mount gameplay.
+2. It calls `play(game, parsedState, ...)`, which creates the session from `game.rules` and the initial state.
+3. If parsing or session creation (for example a custom `clone`/`isSolved` throw) fails, the error is displayed in the status bar with error styling and gameplay does not mount; the editor stays visible.
 
-Use human-readable `Error` messages with line/column details where applicable. Do not use `alert`, custom error codes that callers must inspect, or UI-specific formatting in the parser.
-
-If creating a session can fail (for example a custom `clone`/`isSolved` throws), that error is caught in the same place. Validation that does not depend on text structure can also live in the state builder before it returns; throwing there surfaces in the workbench as a session-creation error.
+Use human-readable `Error` messages with line/column details where applicable. Do not use `alert`, custom error codes that callers must inspect, or UI-specific formatting in the parser. Validation that does not depend on text structure can also live in the state builder before it returns; throwing there surfaces in the workbench as a session-creation error.
 
 ## Where level text comes from
 
@@ -151,7 +149,7 @@ const initialState = format.parse(text);
 const session = createSession(rules, initialState);
 ```
 
-Parsing before creating the session lets parse/state-construction errors surface before mounting a Pixi application. The pre-built `session` overload of `play(session, options)` is useful for that two-step flow.
+`play(game, initialState, options)` creates the application and session internally. If parsing or session construction fails, catch the promise rejection and show the error in host UI (or use `mountWorkbench`, which does this in its status bar). If a host needs to validate an initial state before creating an app, create a throwaway `createSession(game.rules, initialState)` first and then pass the same initial state to `play`; the runtime tracks its own session handle.
 
 ## Testing parsers and initial states
 

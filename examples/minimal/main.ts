@@ -38,10 +38,10 @@ function bootGame(): void {
   void (async () => {
     try {
       const initialState = pushFormat.parse(starterLevelText);
-      await play(pushRules, initialState, {
-        presentation: pushPresentation,
+      await play({ rules: pushRules, presentation: pushPresentation }, initialState, {
         container: stage,
         resizeTo: stage,
+        background: 0x0b1220,
         hooks: {
           solved() {
             status.textContent = "Solved! Press Q to edit.";
@@ -62,12 +62,10 @@ async function bootEditor(): Promise<void> {
   mount.replaceChildren();
   const { mountWorkbench } = await import("../../src/editor");
   mountWorkbench({
-    rules: pushRules,
+    game: { rules: pushRules, presentation: pushPresentation },
     format: pushFormat,
     initialText: starterLevelText,
-    presentation: pushPresentation,
     storageKey: "rigidity:minimal:draft",
-    title: "Minimal push puzzle — workbench",
   });
 }
 

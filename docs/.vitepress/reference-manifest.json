@@ -28,7 +28,11 @@
         "link": "/reference/pixi/animator"
       },
       {
-        "text": "Input and keymap",
+        "text": "Game definition",
+        "link": "/reference/pixi/game"
+      },
+      {
+        "text": "Input bindings",
         "link": "/reference/pixi/input"
       },
       {
@@ -36,28 +40,24 @@
         "link": "/reference/pixi/layers"
       },
       {
-        "text": "Overlays",
-        "link": "/reference/pixi/overlays"
-      },
-      {
         "text": "play() and app handle",
         "link": "/reference/pixi/play"
+      },
+      {
+        "text": "Presentation",
+        "link": "/reference/pixi/presentation"
+      },
+      {
+        "text": "Projection",
+        "link": "/reference/pixi/projection"
       },
       {
         "text": "GameRuntime",
         "link": "/reference/pixi/runtime"
       },
       {
-        "text": "Theme",
-        "link": "/reference/pixi/theme"
-      },
-      {
-        "text": "Views and presentation",
-        "link": "/reference/pixi/view"
-      },
-      {
-        "text": "View creation",
-        "link": "/reference/pixi/views"
+        "text": "Entity visuals",
+        "link": "/reference/pixi/visual"
       }
     ]
   },

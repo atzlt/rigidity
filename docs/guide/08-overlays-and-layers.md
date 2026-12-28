@@ -1,268 +1,158 @@
-# 8. Overlays, layers, and shared context
+# 8. Layers and shared context
 
-Some visuals don't belong to a single entity: darkness masks, reachable-cell hints, traces, tooltips, background patterns, or board-attached instruments. Rigidity provides two board-wide extension points — **overlays** and **layers** — and a per-runtime **shared context** to let them coordinate with views and animators.
+Some visuals do not belong to one entity: floor and grid drawing, darkness masks, reachable-cell hints, traces, tooltips, or background patterns. Rigidity models all of these as **layers**. There is no separate overlay concept and no global z-index band table.
 
-## Overlays
+## The layer stack
 
-An overlay paints full cells above entities and layers:
-
-```ts
-interface CellOverlay<S> {
-  mask?: (state: S) => boolean[][]; // rows of columns; true = cover
-  cells?: (state: S) => Iterable<Point>; // explicit cells to cover
-  color: ColorSource;
-  alpha?: number;
-  zIndex?: number;
-}
-```
-
-Example: a darkness mask driven by state:
+`Presentation.layers` is an ordered, bottom-to-top list of layer definitions:
 
 ```ts
-const overlays: CellOverlay<MyState>[] = [
-  {
-    color: 0x000000,
-    alpha: 0.5,
-    mask: (state) => state.darkness,
-    zIndex: OVERLAY_Z_DEFAULT,
-  },
+layers: [
+  backgroundLayer(),
+  boardLayer({ fill: 0x1c2940, gridColor: 0x8a9bb0, gridAlpha: 0.2 }),
+  traceLayer(),
+  entityLayer(),
+  shadeLayer(),
+  tooltipLayer(),
 ];
 ```
 
-Overlays are created once during mount with `createCellOverlay(spec, theme)`. On creation and on every update it draws a rectangle for each covered cell into one Pixi `Graphics`:
+- Array order is paint order. The first root is drawn at the back; the last is drawn on top.
+- A custom layer is `{ create(ctx): Layer }`; the runtime calls `create` once on mount, adds `layer.root` in stack order, and destroys it on teardown.
+- `boardLayer(options?)` is a built-in custom layer that fills walkable cells and draws grid lines from `state.map` using the current projection. Its style options live on the layer; passing no options uses readable defaults.
+- `entityLayer(options?)` is the runtime-backed built-in layer that displays a selected subset of entity visuals. See below.
+- Calling `presentation` without `layers` uses `[boardLayer(), entityLayer()]`. Passing `layers: []` paints no layers at all.
 
-- If `mask` is provided, it iterates rows/columns and covers cells where the boolean is `true`.
-- If `cells` is provided, it covers each yielded `Point`.
-- Both may be supplied; cells from both are included.
-- Non-finite coordinates are ignored.
-- Fill uses `spec.color` and `spec.alpha ?? 1` when at least one cell was drawn.
-- The graphics container is added to the board with `spec.zIndex ?? OVERLAY_Z_DEFAULT` (default 2000, above default layers and entities; see [chapter 6](./06-presentation-and-theme.md#stacking-bands-and-y-sorting)).
-
-Update timing is the same as layers:
-
-- On mount, `update(initialState, undefined)` is called once after creating the overlay.
-- During reconcile before animation, `update(afterState, transition)` is called.
-- During finalize, `update(afterState, undefined)` is called again.
-
-`CellOverlayHandle` also exposes `container`, `update(state, transition?)`, and `destroy()`. Overlay `destroy` removes and destroys the Graphics. If a game needs partial redraws, animated overlays, or per-cell custom graphics instead of one homogeneous fill, a layer is usually more flexible.
-
-Overlays are simple and cheap to declare; use them for masks that cover whole cells uniformly (light/darkness, hazard areas, selection highlights, tinted zones). `maskToPoints` can help convert boolean grids read from state into points if you use the `cells` form.
-
-## Layers
-
-A layer is a custom Pixi `Container` attached to the board with a z-index. `LayerSpec<S>`:
+## The `Layer` contract
 
 ```ts
-interface LayerSpec<S> {
-  zIndex?: number; // defaults to LAYER_Z_DEFAULT (1000)
-  create(ctx: ViewContext<S>): LayerInstance<S>;
-}
-
-interface LayerInstance<S> {
-  container: Container;
-  update?(state: S, transition?: Transition<S>): void;
+interface Layer<S extends GameState, A> {
+  readonly root: Container;
+  update?(state: S, transition?: Transition<S, A>): void;
+  layout?(projection: Projection): void;
   destroy?(): void;
 }
 ```
 
-A layer can draw anything the game needs using Pixi:
+The runtime calls:
 
-- background/backdrop decorations below entities (`zIndex: BACKDROP_Z`);
-- traces, paths, and area indicators between entities and overlays (default or custom band);
-- tooltips, cursors, labels, debug panels and other foreground elements (`FOREGROUND_Z`).
+- `update(state, transition)` on mount, during reconcile with `(afterState, transition)`, and during finalize with `(afterState, undefined)`. This is where transition-aware drawing can differ while an animation is running versus after it settles.
+- `layout(projection)` whenever the viewport or grid extent changes, and after creation when needed. Use the projection to draw pixels at logical cell positions.
+- `destroy()` before the runtime destroys `layer.root`. Release non-container resources here.
 
-### Update contract
+`root` is added directly to the runtime's stage root in screen coordinates. Layers must not assume a board-local coordinate system; use `ctx.projection.cellRect(x, y)` for all cell placement.
 
-The runtime calls `create(ctx)` once during scene build, after the board's floor/grid/entity layer exist and before entities are added? The exact order in `buildScene` is: view context and board drawing, custom layers (`create`, add to board, initial `update(state, undefined)`), overlays (`create`, add, initial update), animator creation, then initial entity views. The layer's container is added to the board and assigned `spec.zIndex ?? LAYER_Z_DEFAULT`.
+## Built-in board layer
 
-After that:
+`boardLayer(options?)` is an ordinary `Layer` implementation. Options include `fill`, `gridColor`, `gridAlpha`, and `gridWidth`. It reads `state.map` and `ctx.projection` on every update and layout, so it follows board extent and viewport changes.
 
-- **Reconcile (before animation):** `update(afterState, transition)`.
-- **Finalize (after animation, after views snap):** `update(afterState, undefined)`.
-
-This split is important. During reconcile a layer can inspect the transition (`kind`, `deltas`, `before`, `after`) to draw transition-sensitive content, knowing the board is about to animate toward the after-state. At finalize, it receives only the stable after-state and should draw its resting appearance. For most layers, deriving purely from `state` in both calls is enough; the distinct `transition` argument is available when needed.
-
-On teardown, `destroy?.()` is called before the runtime removes and destroys the layer container with its children. If the layer created child display objects itself, destroying the container handles them; use `destroy` for external resources, event listeners, or cleanup of things stored outside the container.
-
-Layers are not entities: they are not matched against state, not y-sorted per entity, and stay alive for the runtime's lifetime. If you need multiple layers, add multiple specs; order among same zIndex follows creation/addition order and Pixi sorting details, so give distinct zIndex values when ordering matters.
-
-### Example: a reachable-cell layer
+If a game wants a different board style or no board, replace or omit it:
 
 ```ts
-import { Container, Graphics, Point } from "pixi.js";
-import { bfs, isWalkable } from "rigidity/core";
-import { BACKDROP_Z, type LayerInstance, type LayerSpec } from "rigidity/pixi";
-
-const reachableLayer: LayerSpec<MyState> = {
-  zIndex: BACKDROP_Z,
-  create(ctx): LayerInstance<MyState> {
-    const container = new Container();
-    const dots = new Graphics();
-    container.addChild(dots);
-
-    return {
-      container,
-      update(state) {
-        const start = state.entities.find((e) => e.id === state.playerId)?.pos;
-        dots.clear();
-        if (!start) return;
-
-        const reachable = bfs({
-          starts: [start],
-          neighbours: (p) => [
-            new Point(p.x + 1, p.y),
-            new Point(p.x - 1, p.y),
-            new Point(p.x, p.y + 1),
-            new Point(p.x, p.y - 1),
-          ],
-          keyOf: (p) => `${p.x},${p.y}`,
-          filter: (p) => isWalkable(state.map, p),
-        });
-
-        let drew = false;
-        for (const point of reachable.found.values()) {
-          if (point.x === start.x && point.y === start.y) continue;
-          dots.circle((point.x + 0.5) * ctx.cellSize, (point.y + 0.5) * ctx.cellSize, 2);
-          drew = true;
-        }
-        if (drew) dots.fill({ color: 0x6fc3ff, alpha: 0.5 });
-      },
-      destroy() {
-        // Graphics is owned by container and destroyed with it.
-      },
-    };
-  },
-};
+layers: [
+  customFloorLayer(), // or []
+  entityLayer(),
+];
 ```
 
-A note on drawing: Pixi v8 Graphics accumulates path instructions until fill/stroke; the example checks whether anything was added before filling to avoid an empty fill call. For real code, keep drawing logic in a helper and redraw only when state changes if the layer is large.
+There is no theme object shared by layers. Each layer owns its own colors, fonts, and drawing code.
 
-## The `ViewContext` and shared resources
+## Entity layers and multiple entity layers
 
-Factories for entity views, layers, and custom animators all receive a `ViewContext<S>` (or an `AnimatorContext` that exposes it as `context`). It contains:
-
-| Member                    | Description                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------- |
-| `theme`                   | Resolved theme (`cellWidth`, colors, timing, fonts).                                  |
-| `shared`                  | A per-runtime `Map<unknown, unknown>` shared between views, layers, and the animator. |
-| `cellSize`                | Cell size in board-local pixels; equal to `theme.cellWidth`.                          |
-| `gridWidth`, `gridHeight` | Board dimensions in cells.                                                            |
-| `board`                   | The board `Container` layers are added to.                                            |
-| `state`                   | Current session state (getter).                                                       |
-| `cellToWorld(x, y)`       | Top-left of a cell in board-local pixels.                                             |
-| `cellCenter(x, y)`        | Center of a cell in board-local pixels.                                               |
-| `texture(ref)`            | Resolves an asset alias, URL, or `Texture` instance to a Pixi texture.                |
-
-`ViewContext` is a convenient access point for theme/layout information so layers and factories don't have to duplicate grid math or texture resolution.
-
-### Using `shared`
-
-`shared` is runtime-local scratch space. A common use is letting views and layers coordinate without game state:
-
-- A shadow/character view registers a tooltip handle from a foreground layer in `shared`; pointer events on the sprite call show/hide on the handle.
-- A foreground layer exposes a `sync()` function; a view calls it after moving.
-- A custom animator shares a temporary object or controller with a layer while a transition is playing.
-
-Use a unique key (a `Symbol` or a namespaced string) and clean up on destroy if the value's lifetime is tied to a view/layer:
+`entityLayer(options?)` creates a built-in layer that mounts entity visuals:
 
 ```ts
-// Foreground tooltip layer
-const TOOLTIP_KEY = Symbol("tooltip");
-ctx.shared.set(TOOLTIP_KEY, { show, hide, sync });
-
-// Entity view
-const tooltip = ctx.shared.get(TOOLTIP_KEY) as TooltipHandle | undefined;
-sprite.on("pointerover", () => tooltip?.show());
-// on destroy: remove listeners; layer's destroy clears the key
-```
-
-`shared` is recreated per runtime; never use it for cross-runtime caching or state that must survive level transitions/remounts. It is also not a backdoor for rules: views/layers/animators should still read canonical state from `state` (or `transition.after`) and derive their appearance from it; `shared` holds runtime-local UI/controllers, not authoritative game data.
-
-### Layer and overlay ordering
-
-Both layers and overlays are added directly to `board`, which has `sortableChildren = true`; their zIndex determines draw order relative to floor/grid/entity layers:
-
-```text
-FLOOR_Z       -20000   floor graphics
-GRID_Z        -19000   grid graphics
-BACKDROP_Z    -18000   below-entity custom layers
-ENTITY_LAYER_Z 0       entities (y-sorted)
-LAYER_Z_DEFAULT 1000   default custom layers
-OVERLAY_Z_DEFAULT 2000 overlays
-FOREGROUND_Z  10000    foreground custom layers
-```
-
-Entity containers are inside `entityLayer`, not directly in `board`, so a custom layer at zIndex 0 does not interleave per-entity with the entity layer; use `BACKDROP_Z` and `FOREGROUND_Z` (or custom values between) to place things below/above all entities. If you need an effect strictly between two entities, draw it as part of a view or custom layer with explicit board interaction rather than relying on zIndex against the entity layer.
-
-## Patterns
-
-### Stateful tools in layers
-
-A board-attached tooltip or trace layer often needs a small API beyond `update`:
-
-```ts
-const traceLayer: LayerSpec<MyState> = {
-  zIndex: FOREGROUND_Z,
-  create(ctx) {
-    const container = new Container();
-    const pool: Graphics[] = [];
-    // ...
-    const controls = ctx.shared.get(CONTROLS_KEY) as Controls;
-    controls.trace = {
-      draw(start, steps) {
-        /* ... */
-      },
-    };
-    return {
-      container,
-      update(state) {
-        controls.trace?.draw(state.traceStart, state.trace);
-      },
-      destroy() {
-        controls.trace = undefined;
-      },
-    };
-  },
-};
-```
-
-The layer owns the pooled Graphics and redraws when state changes; entity views can call the registered handle for interactive updates.
-
-### Transition-dependent layers
-
-A layer can show a temporary highlight or hide something during animation:
-
-```ts
-update(state, transition) {
-  if (transition?.kind === "step" && transition.deltas.some((d) => d.type === "push")) {
-    // draw an indicator while the push animates
-  } else {
-    // draw resting state
-  }
+interface EntityLayerOptions<S> {
+  include?: (entity: Entity, state: S) => boolean;
 }
 ```
 
-Remember that overlays/layers are updated before `animator.play` and then again at finalize; if you need changes synced to part of a GSAP timeline, a custom animator can tween their containers too, but layer update calls give you the before/after states rather than per-frame callbacks.
+Each entity layer instance:
 
-### Debug overlays
+- owns a `Container` whose children are runtime-managed entity hosts;
+- creates, updates, and destroys visuals for entities matching `include` (default: all entities);
+- positions hosts from the projection and sorts them by projected row, then `visual.order`, then state order;
+- runs `visual.layout(projection)` when the projection changes;
+- keeps a removed host until animation finalizes, then destroys it.
 
-A simple debug layer/overlay can visualize entity occupancy, walkable cells, or AI fields. Keep debug UI behind a host flag and pass a presentation variation with the layer included; the rules and runtime don't need to know about it.
+Multiple entity layers are allowed. They are separate entries in the layer stack, so an ordinary custom layer can sit between them:
 
-## Common pitfalls
+```ts
+layers: [
+  boardLayer(),
+  entityLayer({ include: (entity) => entity.type === "marker" }),
+  shadeLayer(),
+  entityLayer({ include: (entity) => entity.type !== "marker" }),
+  tooltipLayer(),
+];
+```
 
-- **Mutating state from a layer.** Layers read state and draw; they never change `session.state`. If an interaction should change the game, call the host/runtime API (for example dispatch an action) and let a transition flow back.
-- **Assuming overlay updates receive `transition` in finalize.** It is `undefined` at finalize and on mount; always support the stable-state path.
-- **Rebuilding huge graphics every frame.** There is no per-frame update loop in Rigidity. Layers update only on mount and transition boundaries; if you need frame animation, use GSAP/custom animator on containers or add a host ticker that reads their own disposable state—not game state mutation.
-- **Storing long-lived data in `ViewContext.shared`.** It lives per runtime; use host/game state or module-level host caches for cross-runtime resources, with proper lifecycle.
-- **Forgetting `destroy` cleanup.** Layer/overlay containers are auto-destroyed, but listeners, intervals, or entries in `shared` need explicit cleanup.
-- **Using `"position"` absolute coordinates without cell math.** Use `ctx.cellToWorld`/`cellCenter` or explicit `(x * cellSize, y * cellSize)` so the layer scales and positions with the board.
-- **Pointer events on layers/overlays.** Set `eventMode = "static"` and hit areas on interactive display objects; otherwise Pixi will not route pointer events to them. For overlays that should never intercept input, leave eventMode default (`"passive"`/`"auto"` depending on children) and avoid interactive children.
+Rules for membership:
 
-## Summary
+- Each entity may match **at most one** entity layer. If two predicates match the same entity, mounting fails with an explicit error rather than drawing duplicate visuals.
+- Entities matching no entity layer have no visual.
+- The animator's entity lookup is global across all entity layers, so movement and custom motions work for every entity regardless of which entity layer displays it.
+- Filters should generally depend on stable entity properties. If an entity moves between entity layers between states, its old visual is destroyed and a new one is created in the target layer.
 
-- Overlays draw uniform cell masks above entities/layers using `mask` or `cells`, with color/alpha/zIndex.
-- Layers are custom Pixi containers attached to the board with create/update/destroy lifecycle; updates happen on mount, reconcile, and finalize.
-- `ViewContext` gives theme/layout/texture access and a per-runtime `shared` map for coordination.
-- Use overlays for cell masks, layers for tools/decoration/foreground UI, and views for entity-bound visuals.
+## Custom layer example
 
-Next, [chapter 9](./09-animation.md) goes deep into the default delta animator and how it turns deltas and view bindings into a GSAP timeline.
+A full-cell shading layer driven by state state is just a custom layer:
+
+```ts
+function shadeLayer(): LayerDefinition<MyState, MyAction> {
+  return {
+    create(ctx): Layer<MyState, MyAction> {
+      const root = new Container();
+      const graphics = new Graphics();
+      root.addChild(graphics);
+
+      const draw = (state: MyState) => {
+        graphics.clear();
+        let drew = false;
+        for (let y = 0; y < state.dark.length; y++) {
+          for (let x = 0; x < state.dark[y].length; x++) {
+            if (!state.dark[y][x]) continue;
+            const rect = ctx.projection.cellRect(x, y);
+            graphics.rect(rect.x, rect.y, rect.width, rect.height);
+            drew = true;
+          }
+        }
+        if (drew) graphics.fill({ color: 0x000000, alpha: 0.5 });
+      };
+
+      draw(ctx.state);
+      return {
+        root,
+        update(state) {
+          draw(state);
+        },
+        layout() {
+          draw(ctx.state);
+        },
+      };
+    },
+  };
+}
+```
+
+Place this layer after `entityLayer()` if it should cover entities, or before if it should sit behind them. The same pattern implements backgrounds, traces, reachability hints, and tooltips.
+
+## Shared context
+
+All visuals, layers, and animators receive the runtime's `VisualContext.shared` (or `AnimatorContext.shared`), a per-runtime `Map<unknown, unknown>`. Use it to coordinate resources without module-level globals:
+
+- tooltip and trace handles shared between a shadow visual and custom layers;
+- cached textures or graphics keyed by a symbol;
+- small helper objects scoped to one mounted runtime.
+
+The map is reset when a new runtime mounts, so separate levels/apps do not leak shared handles. Cleanup in `destroy` should remove entries it owns when necessary. Do not store game state in `shared`; state belongs in the session.
+
+## Common mistakes
+
+- **Using fixed board pixel coordinates.** Always derive cell positions from `ctx.projection.cellRect`; a layer is in screen pixels and must respond to `layout`.
+- **Assuming one entity layer.** Multiple entity layers are ordinary stack entries; use `include` predicates as a partition.
+- **Drawing a shadow/overlay through a special API.** Use a custom layer and place it in the stack where it belongs.
+- **Mutating state from a layer.** Layers read state and transitions; they do not change game state.
+- **Forgetting `layout`.** A layer that draws from cached projection geometry will look stale after resize or cell-size changes unless it redraws in `layout`.
+
+Next, [chapter 9](./09-animation.md) covers the default animator and its extension registry.

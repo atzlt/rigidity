@@ -1,220 +1,163 @@
-# 6. Presentation, theme, and layout
+# 6. Presentation, projection, and layers
 
-`Presentation<S>` is the single object a game passes to `GameRuntime` or `play()` to describe how its board looks and behaves. This chapter covers the top-level shape, themes and defaults, viewport layout and scaling, stacking bands, and fallback behavior. The next chapters zoom into entity views, overlays, layers, and animation.
+`Presentation<S, A>` is the visual half of a `Game<S, A>`. It describes how the board is projected onto screen pixels, how entities are drawn, which layers paint the scene, how transitions are animated, and which keys are bound to typed actions. This chapter covers the top-level shape, projection, the default layer stack, and viewport layout.
 
 ## The presentation object
 
 ```ts
-interface Presentation<S extends GameState = GameState> {
-  theme?: ThemeInput;
-  views?: Record<string, EntityViewDefinition<S>>;
-  overlays?: CellOverlay<S>[];
-  layers?: LayerSpec<S>[];
-  animator?: AnimatorFactory<S>;
-  fallback?: "placeholder" | "none";
-  keymap?: KeymapInput;
+interface Presentation<S extends GameState, A> {
+  projection?: ProjectionFactory;
+  entityVisuals?: Record<string, EntityVisualDefinition<S, A>>;
+  layers?: LayerDefinition<S, A>[];
+  animator?: AnimatorFactory<S, A>;
+  input?: InputBindings<A>;
+  lifecycle?: PresentationLifecycle<S, A>;
 }
 ```
 
-Every field is optional:
+Every field is optional, and each has a useful default:
 
-- `theme` partially overrides the default board theme and animation timing.
-- `views` maps entity `type` to a sprite spec or a custom view factory.
-- `overlays` are full-cell masks painted above entities and layers.
-- `layers` are custom Pixi containers added to the board.
-- `animator` replaces the default delta animator; it can also wrap `createDefaultAnimator` to compose handlers.
-- `fallback` chooses what happens when an entity type has no view: draw placeholders (`"placeholder"`, the default) or nothing (`"none"`).
-- `keymap` partially overrides keyboard bindings (merging actions and replacing undo/reset/quit lists).
+- `projection` maps logical cells to pixel rectangles. The default fits and centers the grid in the viewport.
+- `entityVisuals` maps an entity `type` to an `EntityVisual` factory or sprite spec. Missing types draw nothing.
+- `layers` is the ordered, bottom-to-top scene stack. The default is `[boardLayer(), entityLayer()]`.
+- `animator` is the transition animator. The default handles movement, property tweens, spawn, and despawn.
+- `input` maps `KeyboardEvent.key` values to typed actions and optional undo/reset/quit keys. There are no implicit key bindings.
+- `lifecycle` holds optional visual callbacks: `enter`, `solved`, and `leave`.
 
-The presentation doesn't hold state or rules. It is immutable configuration read by the runtime and the factories it calls. Views, layers, and animators can keep runtime-local mutable resources in their own closures or in `ViewContext.shared`.
+There is no global theme, overlay list, z-index band table, or placeholder fallback. Visual choices live in the projection, entity visuals, layers, animator options, and host page styling. Runtime-local scratch resources belong in `VisualContext.shared`.
 
-## Theme and defaults
+## Projection: logical cells to screen pixels
 
-`ThemeInput` is a partial theme with partial timing:
+Everything visual works in stage pixels. The projection is the single place that translates logical cell coordinates into pixel rectangles:
 
 ```ts
-interface Theme {
-  cellWidth: number;
-  fit: boolean;
-  maxScale: number;
-  background: ColorSource;
-  backgroundAlpha: number;
-  floor: ColorSource;
-  gridColor: ColorSource;
-  gridAlpha: number;
-  fontFamily: string;
-  textColor: ColorSource;
-  timing: ThemeTiming;
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
-interface ThemeTiming {
-  move: number;
-  spawn: number;
-  remove: number;
-  ease: string;
+interface Projection {
+  cellRect(x: number, y: number): Rect;
 }
+
+interface ProjectionLayout {
+  viewport: Rect;
+  columns: number;
+  rows: number;
+}
+
+type ProjectionFactory = (layout: ProjectionLayout) => Projection;
 ```
 
-`DEFAULT_THEME` provides a readable dark board:
+The runtime evaluates the projection from the current viewport and grid extent, so it follows both the board size and the map dimensions.
 
-| Key               | Default                   | Purpose                                                    |
-| ----------------- | ------------------------- | ---------------------------------------------------------- |
-| `cellWidth`       | `40`                      | Base cell size in board-local pixels at scale 1.           |
-| `fit`             | `true`                    | Scale the board to fit the viewport, capped at `maxScale`. |
-| `maxScale`        | `2`                       | Maximum scale factor in fit mode.                          |
-| `background`      | `0x0b1220`                | Background fill behind the board/viewport.                 |
-| `backgroundAlpha` | `1`                       | Background opacity; `0` disables it.                       |
-| `floor`           | `0x1c2940`                | Fill for walkable floor cells.                             |
-| `gridColor`       | `0x8a9bb0`                | Grid line color.                                           |
-| `gridAlpha`       | `0.2`                     | Grid line opacity; `0` disables grid lines.                |
-| `fontFamily`      | `"system-ui, sans-serif"` | Font for placeholder tiles.                                |
-| `textColor`       | `0xf0eada`                | Text color for placeholder tiles.                          |
-| `timing.move`     | `0.1`                     | Default position/property tween duration.                  |
-| `timing.spawn`    | `0.18`                    | Fade-in duration for spawned views.                        |
-| `timing.remove`   | `0.12`                    | Fade-out duration for removed views.                       |
-| `timing.ease`     | `"power1.out"`            | Default GSAP ease.                                         |
+Built-ins:
 
-`resolveTheme(input?)` merges both levels of partial data over `DEFAULT_THEME`. The runtime resolves the theme once on construction and passes the resolved object to views/layers through `ViewContext.theme` and to animators through `AnimatorContext.theme`.
+- `fitProjection(options?)` is the default. It computes a uniform cell size that fits the viewport, centers the grid, and optionally accepts `padding` and `maxCellSize`.
+- `fixedProjection({ cellSize, x?, y? })` keeps a fixed pixel cell size. It centers the grid unless an explicit cell `(0, 0)` origin is supplied.
 
-Some theme fields are visual-only defaults for the development placeholder; `fontFamily` and `textColor` do not affect custom views unless you use them yourself. `cellWidth`, `background*`, `floor`, `grid*`, `fit`, and `maxScale` are consumed by the runtime's board drawing and layout.
-
-## Board layout and viewports
-
-`GameRuntime` mounts a root container with:
-
-- a background `Graphics` rectangle, positioned inside the requested viewport;
-- a `board` container containing the floor, grid, y-sorted entity layer, custom layers, and overlays.
-
-The board is drawn at cell coordinates relative to its own top-left: a cell `(x, y)` occupies `(x * cellWidth, y * cellWidth)` to `((x + 1) * cellWidth, (y + 1) * cellWidth)`. `ViewContext.cellToWorld(x, y)` returns the top-left of a cell in board-local pixels and `cellCenter(x, y)` its center.
-
-The runtime places the board inside a **viewport rectangle** in stage-local pixels: `{ x, y, width, height }`. This is not necessarily the full stage. A host can reserve the left or center of a window for the board and put a HUD panel beside it.
-
-Layout in `applyLayout` works like this:
-
-```text
-background rect covers viewport (x, y, width, height) with backgroundAlpha
-boardWidth  = gridWidth(map) * cellWidth
-boardHeight = gridHeight(map) * cellWidth
-if fit and board and viewport have positive size:
-    scale = min(viewport.width / boardWidth, viewport.height / boardHeight, maxScale)
-    if scale is not finite or <= 0: scale = 1
-else:
-    scale = 1
-board.scale = scale
-board.position = (
-  viewport.x + (viewport.width  - boardWidth  * scale) / 2,
-  viewport.y + (viewport.height - boardHeight * scale) / 2
-)
-```
-
-In words: the board is centered in the viewport and either kept at cell-size pixels (`fit: false`) or scaled uniformly to fit, but never above `maxScale`. With `fit: true`, an empty/invalid viewport falls back to scale 1; with a zero-size viewport the background isn't drawn and the board just gets centered by the formula (no division problem because the guard uses only positive sizes).
-
-`setViewport(rect)` stores a copy of the rectangle and re-applies layout immediately if the scene is mounted. `currentViewport` returns the current rectangle. The map geometry itself is drawn once during mount; layout changes scale and position the whole board, they do not rebuild the map.
-
-`play()` defaults the viewport to the full application screen and keeps it in sync with window resizes or an element `resizeTo` target unless you pass an explicit `viewport`. `GameRuntime` expects the host to call `setViewport()` whenever its reserved area changes. See [chapter 11](./11-runtime-and-input.md) for hosting details.
-
-### When `fit` is not what you want
-
-- Use `fit: false` plus an explicit `cellWidth` for a fixed-size board where cell size must remain exact (pixel art, crisp tiles, deterministic screen layout).
-- Use `fit: true` for prototypes and responsive layouts.
-- `maxScale` prevents huge cells on high-resolution displays where you want the board to remain physically small.
-- Layout scaling is uniform; non-uniform stretching isn't supported by the theme. If you need letterboxing, choose the viewport rectangle accordingly.
-
-## Stacking bands and y-sorting
-
-The board is a Pixi `Container` with `sortableChildren = true`; the entity layer is also sortable. Rigidity exports bands so custom layers and overlays can be placed predictably:
-
-| Constant            | Value    | It sits at                              |
-| ------------------- | -------- | --------------------------------------- |
-| `FLOOR_Z`           | `-20000` | Floor graphics.                         |
-| `GRID_Z`            | `-19000` | Grid graphics.                          |
-| `BACKDROP_Z`        | `-18000` | Recommended below-entity custom layers. |
-| `ENTITY_LAYER_Z`    | `0`      | Entity layer.                           |
-| `LAYER_Z_DEFAULT`   | `1000`   | Default custom layer z-index.           |
-| `OVERLAY_Z_DEFAULT` | `2000`   | Default overlay z-index.                |
-| `FOREGROUND_Z`      | `10000`  | Recommended above-overlay tools.        |
-
-Inside the entity layer every managed view's `zIndex` is computed as:
-
-```text
-pos.y * ENTITY_Z_PER_ROW + view.zBias(entity, state)
-```
-
-`ENTITY_Z_PER_ROW` is `1000`. This is y-sorting: lower rows draw above higher rows, giving a 2.5D overlap where entities farther down the board appear in front. `zBias` breaks ties within the same row. A goal at bias 1, a box at 2, and a player at 4 means a player standing on a goal or box draws over it while still moving behind entities in lower rows.
-
-Factory views can return a `zBias(entity, state)` function (dynamic if needed). Sprite specs accept `zBias` as a literal or a function. Views with `managed: false` are not placed or z-sorted by the runtime; they own their position and z-index.
-
-## Fallback tiles
-
-If an entity's type is missing from `views`, the runtime creates either:
-
-- a debug placeholder view, when `fallback` is `"placeholder"` (the default): a rounded, tinted square with the uppercase first letter of the entity type, using `fontFamily` and `textColor`; or
-- an empty `Container`, when `fallback` is `"none"`.
-
-Placeholders exist so a rules-only prototype is visible immediately. They are not meant as an art system; real games define views for their entity types or set `fallback: "none"` to hide unknown types. If you omit `presentation` entirely, the runtime uses defaults with the placeholder fallback and the default board theme.
-
-## Keymap in presentation
-
-`Presentation.keymap` accepts a partial `KeymapInput`:
+Projection combinators return new factories and compose with any base:
 
 ```ts
-const presentation: Presentation<MyState> = {
-  keymap: {
-    actions: { k: "up" },
-    undo: ["u"],
-    reset: ["b"],
-    quit: ["Escape"],
+projection: reflectProjection(
+  translateProjection(scaleProjection(fixedProjection({ cellSize: 48 }), 1.25), { x: 16, y: 8 }),
+  "x",
+);
+```
+
+- `translateProjection(factory, { x, y })` shifts every cell rectangle.
+- `scaleProjection(factory, factor, pivot?)` scales cell rectangles around a pixel pivot; the default pivot is the viewport center.
+- `reflectProjection(factory, "x" | "y", pivot?)` mirrors cell placement across a vertical or horizontal axis.
+
+A projection maps cell rectangles, not artwork orientation. If a game wants mirrored sprites as well, that is a transform inside a visual or layer.
+
+## Viewport and layout
+
+`GameRuntime` mounts one root container into the host stage. A `viewport` rectangle in stage-local pixels defines where the board lives; it does not have to cover the whole stage. The host can reserve part of a window for a HUD and pass only the board rectangle.
+
+When the scene mounts, and whenever `setViewport(rect)` is called, the runtime:
+
+1. evaluates the projection for the new viewport and current grid extent;
+2. calls `layout(projection)` on custom layers and entity visuals;
+3. moves each entity host to the projected cell rectangle origin;
+4. re-sorts entity hosts using projected rows.
+
+Views and layers receive pixel geometry through `layout`; there is no scaled board container and no `cellWidth` baked into views.
+
+`play()` uses the full application screen as the viewport and tracks window or element resizes by default. With `GameRuntime`, the host calls `setViewport(rect)` from its own resize handler. Passing an explicit `viewport` to `play()` also leaves resize tracking to the host.
+
+## The layer stack
+
+`Presentation.layers` is an ordered array painted bottom to top. It removes the need for exported `*_Z` constants and separate overlay concepts. The built-in stack is:
+
+```ts
+layers: [
+  boardLayer(), // draws walkable floor cells and grid lines
+  entityLayer(), // mounts entity visuals
+];
+```
+
+Custom entries are ordinary `Layer` definitions; a light mask, trace, background, or tooltip is just another layer placed in the array. Layers can be inserted between multiple entity layers as well. See [chapter 8](./08-overlays-and-layers.md).
+
+## Input in the presentation
+
+Input bindings are explicit and typed by the game's action type `A`:
+
+```ts
+const presentation: Presentation<MyState, MyAction> = {
+  input: {
+    actions: {
+      ArrowUp: "up",
+      ArrowDown: "down",
+      ArrowLeft: "left",
+      ArrowRight: "right",
+      e: "interact",
+    },
+    undo: ["z", "Z"],
+    reset: ["r", "R"],
+    quit: ["q", "Q"],
   },
 };
 ```
 
-`actions` entries merge over defaults (arrows/WASD to `up`/`down`/`left`/`right`), while `undo`, `reset`, and `quit` replace their key lists. Input policy and event handling are covered in [chapter 11](./11-runtime-and-input.md).
+There are no default action bindings. If `actions` omits a key, that key does nothing; if `undo`, `reset`, or `quit` is omitted, that control has no keyboard shortcut. Keys are matched against `KeyboardEvent.key` exactly. Event filtering and runtime gating are covered in [chapter 11](./11-runtime-and-input.md).
 
-## Putting the fields together
-
-A fuller presentation might look like this:
+## A complete presentation
 
 ```ts
-const presentation: Presentation<MyState> = {
-  theme: {
-    cellWidth: 48,
-    fit: true,
-    maxScale: 2.5,
-    background: 0x031121,
-    gridColor: 0x8a9bb0,
-    gridAlpha: 0.15,
-    timing: { move: 0.12, ease: "power1.out" },
+const presentation: Presentation<MyState, MyAction> = {
+  projection: fixedProjection({ cellSize: 48 }),
+  entityVisuals: {
+    player: { texture: "player", size: 1, order: 4 },
+    box: { texture: "box", size: 0.95, order: 2 },
   },
-  views,
-  overlays: [
-    {
-      color: 0x000000,
-      alpha: 0.5,
-      mask: (state) => state.darkness,
+  layers: [boardLayer({ fill: 0x1c2940, gridColor: 0x8a9bb0, gridAlpha: 0.2 }), entityLayer()],
+  animator: createDefaultAnimator<MyState, MyAction>({
+    timing: { move: 0.12, spawn: 0.18, remove: 0.12, ease: "power1.out" },
+  }),
+  input: {
+    actions: { ArrowLeft: "left", ArrowRight: "right" },
+    undo: ["z", "Z"],
+    reset: ["r", "R"],
+    quit: ["q", "Q"],
+  },
+  lifecycle: {
+    solved({ runtime }) {
+      // visual celebration, then the runtime runs hooks.solved
     },
-  ],
-  layers: [
-    {
-      zIndex: FOREGROUND_Z,
-      create(ctx) {
-        /* trace or tooltip layer */
-      },
-    },
-  ],
-  animator: createMyAnimator,
-  fallback: "none",
-  keymap: { actions: { e: "interact" } },
+  },
 };
 ```
 
-Nothing here mutates state. `GameRuntime` reads the presentation on construction/mount, passes `ViewContext` to factories, creates the animator from `presentation.animator` or `createDefaultAnimator`, and keeps the resolved theme for the lifetime of the runtime.
+Nothing in a presentation mutates state. `GameRuntime` reads it when mounting, passes a live `VisualContext` to visual and layer factories, creates the animator from `presentation.animator` or the default factory, and keeps the projection synchronized with the viewport.
 
 ## Common mistakes
 
-- **Zero-sized container in `play()`.** If `#app` has no CSS size, `resizeTo` measures zero and the canvas has nowhere to draw. Give the container explicit dimensions. With `GameRuntime` into a host stage, make sure the viewport rectangle has positive width and height.
-- **Forgetting `setViewport` on resize.** `GameRuntime` does not watch the window; call `setViewport(rect)` from your resize handler. `play()` tracks resizes unless you supplied an explicit viewport.
-- **Expecting the floor/grid to update mid-level.** The map is read when the scene mounts. Changing `state.map` mid-level will not rebuild the board.
-- **Using `fallback: "placeholder"` in production.** It's fine during development, but real games should define views and probably set `"none"` so missing art is visible as a gap rather than a debug tile.
-- **Sorting entity containers yourself while `managed` is true.** The runtime overwrites `position` and `zIndex` on update; use `zBias`, `visual`, or `managed: false`.
+- **Zero-sized container in `play()`.** If the host element has no CSS size, resize measurements are zero. Give it explicit dimensions.
+- **Forgetting `setViewport`.** `GameRuntime` does not watch the window; call `setViewport(rect)` when your host layout changes. `play()` tracks resizes unless an explicit viewport is supplied.
+- **Expecting a missing view to draw something.** Entity types without an entry in `entityVisuals` draw nothing; the framework does not invent placeholder graphics.
+- **Putting colors, fonts, or timings in a global theme.** Those belong to the specific layer options, entity visuals, animator options, and host page CSS.
 
-Next, [chapter 7](./07-entity-views.md) goes deep into the view definitions and the `EntityView` contract.
+Next, [chapter 7](./07-entity-views.md) covers `EntityVisual` definitions and tween bindings.
