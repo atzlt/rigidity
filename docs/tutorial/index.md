@@ -27,3 +27,5 @@ Every move steps the player one cell. A box in the destination is pushed one cel
 9. [Add a bump animation](./09-animator.md)
 10. [Edit levels in the browser](./10-workbench.md)
 11. [Next experiments](./11-next-steps.md)
+
+When we are ready for custom layers, entrance animation, portals, and multi-level history, the separate [advanced tour](../advanced-tour/index.md) reads the second example.

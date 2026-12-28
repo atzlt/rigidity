@@ -108,6 +108,7 @@ export async function play<S extends GameState, A>(
     runtime = new GameRuntime<S, A>({
       game,
       initialState,
+      history: options.history,
       stage: app.stage,
       viewport: initialViewport,
       hooks,

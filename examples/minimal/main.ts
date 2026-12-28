@@ -27,10 +27,12 @@ async function bootGame(): Promise<void> {
   const title = el("h1", "demo-title", "Rigidity — minimal push puzzle");
   const hint = el("p", "demo-hint", "Arrows/WASD move · Z undo · R reset · Q quit");
   const status = el("p", "demo-status", "Playing");
+  const advancedLink = el("a", "demo-link", "Advanced example");
+  advancedLink.href = "advanced.html";
   const editLink = el("a", "demo-link", "Edit level");
   editLink.href = "?editor";
 
-  header.append(title, hint, status, editLink);
+  header.append(title, hint, status, advancedLink, editLink);
   const stage = el("div", "demo-stage");
   shell.append(header, stage);
   mount.append(shell);

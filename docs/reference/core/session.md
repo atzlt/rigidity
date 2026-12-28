@@ -8,9 +8,10 @@ Source: `src/core/session.ts`
 
 ### Session
 
-Headless state machine for one level. It owns the current state, an
-unbounded undo history, solved status, and the transitions returned by
-`dispatch`, `undo`, and `reset`.
+Headless state machine for one level. The rules and the state history are
+separate: the history is a plain sequence of snapshots from initial to
+current, and the solved flag is recomputed from it. `dispatch`, `undo`, and
+`reset` return the transitions that describe changes to that history.
 
 ```ts
 export class Session<S extends GameState, A>
@@ -18,28 +19,39 @@ export class Session<S extends GameState, A>
 
 **Members**
 
-#### initial
-
-The initial state snapshot supplied to the session.
-
-```ts
-readonly initial: S;
-```
-
 #### constructor
 
-Prefer `createSession(rules, initialState)` for a typed entry point.
+Prefer `createSession(rules, initialState)` for a fresh level and
+`restoreSession(rules, history)` for a saved history. When `history` is
+supplied, it is the complete sequence from initial to current and
+`initialState` is ignored.
 
 ```ts
-constructor(rules: Rules<S, A>, initialState: S);
+constructor(rules: Rules<S, A>, initialState: S, history?: SessionHistory<S>);
+```
+
+#### initial
+
+The initial state snapshot at the start of the history.
+
+```ts
+get initial(): S;
 ```
 
 #### state
 
-The current state snapshot. Treat it as read-only from outside the session.
+The current state snapshot, the last entry of the history.
 
 ```ts
 get state(): S;
+```
+
+#### history
+
+The full state history from initial to current. Treat it as read-only.
+
+```ts
+get history(): SessionHistory<S>;
 ```
 
 #### status
@@ -60,7 +72,7 @@ get canUndo(): boolean;
 
 #### historyLength
 
-Number of states currently stored on the undo stack.
+Number of previous states currently available to undo.
 
 ```ts
 get historyLength(): number;
@@ -77,8 +89,9 @@ dispatch(action: A): Transition<S, A> | null;
 
 #### undo
 
-Restores the previous state and derives deltas by diffing before and after.
-Reset entries are part of history, so undo can reverse a reset.
+Removes the current state from the history and returns the previous one.
+Deltas are derived by diffing before and after. Reset entries are part of
+history, so undo can reverse a reset.
 
 ```ts
 undo(): Transition<S, A> | null;
@@ -86,8 +99,8 @@ undo(): Transition<S, A> | null;
 
 #### reset
 
-Restores a fresh clone of `initial` without clearing history. The pre-reset
-state is pushed onto the undo stack, so the next undo reverses the reset.
+Appends a fresh clone of `initial` to the history without clearing it.
+The next undo therefore reverses the reset itself.
 
 ```ts
 reset(): Transition<S, A> | null;
@@ -111,6 +124,16 @@ export interface Transition<S extends GameState, A> {
 ```
 
 ## Type aliases
+
+### SessionHistory
+
+The state snapshots of one level from its initial state to its current
+state. The last entry is the current state; the earlier entries are the
+undo history. Treat snapshots as read-only.
+
+```ts
+export type SessionHistory<S extends GameState> = readonly S[];
+```
 
 ### SessionStatus
 
@@ -139,5 +162,18 @@ this over calling the `Session` constructor directly.
 function createSession<S extends GameState, A>(
   rules: Rules<S, A>,
   initialState: S,
+): Session<S, A>;
+```
+
+### restoreSession
+
+Creates a session from rules and a previously saved history, preserving its
+current state and undo stack. The history starts with the initial state and
+ends with the current state. Throws when the history is empty.
+
+```ts
+function restoreSession<S extends GameState, A>(
+  rules: Rules<S, A>,
+  history: SessionHistory<S>,
 ): Session<S, A>;
 ```

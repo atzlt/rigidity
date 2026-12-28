@@ -181,6 +181,7 @@ Constructor options for `GameRuntime`. The host owns the stage and HUD.
 export interface GameRuntimeOptions<S extends GameState, A> {
   game: Game<S, A>;
   initialState: S;
+  history?: SessionHistory<S>;
   stage: Container;
   viewport: Rect;
   hooks?: GameHooks<S, A>;
@@ -191,6 +192,7 @@ export interface GameRuntimeOptions<S extends GameState, A> {
 
 **Member details**
 
+- `history` — Saved session history from initial to current. When supplied, the runtime restores its session from this history instead of starting fresh from `initialState`.
 - `stage` — Host Pixi container the scene is mounted into.
 - `viewport` — Area of the stage in stage-local pixels used by the projection.
 - `hooks` — Optional runtime lifecycle hooks.

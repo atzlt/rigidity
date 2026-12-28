@@ -78,7 +78,7 @@ export interface Layer<S extends GameState, A> {
 
 - `root` — Pixi subtree painted in stage pixels.
 - `update` — Called on mount and with the after-state during reconcile and finalize.
-- `layout` — Called when the projection changes and pixel geometry must be rebuilt.
+- `layout` — Called once at mount and whenever the projection changes to draw pixel geometry.
 - `destroy` — Releases layer-local resources when the layer is destroyed.
 
 ## Type aliases

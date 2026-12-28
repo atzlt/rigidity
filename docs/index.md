@@ -9,6 +9,9 @@ hero:
       text: Start the tutorial
       link: /tutorial/
     - theme: alt
+      text: Tour the advanced example
+      link: /advanced-tour/
+    - theme: alt
       text: Read the guide
       link: /guide/
     - theme: alt
@@ -33,4 +36,4 @@ The framework is split into three entry points:
 | `rigidity/pixi`   | Projection, entity visuals, layers, animator, runtime, explicit input, `play()`. |
 | `rigidity/editor` | An optional CodeMirror workbench for editing and running level text.             |
 
-Read the [tutorial](./tutorial/index.md) for a complete small game, the [guide](./guide/index.md) for the main features and design model, or browse the generated [API reference](./reference/index.md).
+Read the [tutorial](./tutorial/index.md) for a complete small game built from scratch, the [advanced tour](./advanced-tour/index.md) for a concise look at custom layers and multi-level sessions in the second example, the [guide](./guide/index.md) for the main features and design model, or browse the generated [API reference](./reference/index.md).

@@ -18,7 +18,7 @@ layers: [
 ```
 
 - Array order is paint order. The first root is drawn at the back; the last is drawn on top.
-- A custom layer is `{ create(ctx): Layer }`; the runtime calls `create` once on mount, adds `layer.root` in stack order, and destroys it on teardown.
+- A custom layer is `{ create(ctx): Layer }`; the runtime calls `create` once on mount, adds `layer.root` in stack order, then calls `layout` once to paint it, and destroys it on teardown.
 - `boardLayer(options?)` is a built-in custom layer that fills walkable cells and draws grid lines from `state.map` using the current projection. Its style options live on the layer; passing no options uses readable defaults.
 - `entityLayer(options?)` is the runtime-backed built-in layer that displays a selected subset of entity visuals. See below.
 - Calling `presentation` without `layers` uses `[boardLayer(), entityLayer()]`. Passing `layers: []` paints no layers at all.
@@ -36,15 +36,16 @@ interface Layer<S extends GameState, A> {
 
 The runtime calls:
 
-- `update(state, transition)` on mount, during reconcile with `(afterState, transition)`, and during finalize with `(afterState, undefined)`. This is where transition-aware drawing can differ while an animation is running versus after it settles.
-- `layout(projection)` whenever the viewport or grid extent changes, and after creation when needed. Use the projection to draw pixels at logical cell positions.
+- `create(ctx)` once on mount. Allocate the persistent containers and graphics here; do not draw pixel geometry yet.
+- `layout(projection)` once on mount, after all layers have been created, and again whenever the viewport or grid extent changes. Draw pixel geometry at logical cell positions here.
+- `update(state, transition)` only for layers that must repaint when the state changes within the same mounted runtime. It is called on mount with `(state, undefined)`, during reconcile with `(afterState, transition)`, and during finalize with `(afterState, undefined)`. Transition-aware drawing can differ while an animation is running versus after it settles. A layer whose appearance only changes with the projection, or whose state changes are handled by the animator and a fresh runtime mount, can omit it.
 - `destroy()` before the runtime destroys `layer.root`. Release non-container resources here.
 
 `root` is added directly to the runtime's stage root in screen coordinates. Layers must not assume a board-local coordinate system; use `cellRect(ctx.projection, x, y)` for all cell placement.
 
 ## Built-in board layer
 
-`boardLayer(options?)` is an ordinary `Layer` implementation. Options include `fill`, `gridColor`, `gridAlpha`, and `gridWidth`. It reads `state.map` and `ctx.projection` on every update and layout, so it follows board extent and viewport changes.
+`boardLayer(options?)` is an ordinary `Layer` implementation. Options include `fill`, `gridColor`, `gridAlpha`, and `gridWidth`. It reads `state.map` and `ctx.projection` on mount, update, and layout, so it follows board extent and viewport changes.
 
 If a game wants a different board style or no board, replace or omit it:
 
@@ -120,12 +121,8 @@ function shadeLayer(): LayerDefinition<MyState, MyAction> {
         if (drew) graphics.fill({ color: 0x000000, alpha: 0.5 });
       };
 
-      draw(ctx.state);
       return {
         root,
-        update(state) {
-          draw(state);
-        },
         layout() {
           draw(ctx.state);
         },
@@ -135,7 +132,7 @@ function shadeLayer(): LayerDefinition<MyState, MyAction> {
 }
 ```
 
-Place this layer after `entityLayer()` if it should cover entities, or before if it should sit behind them. The same pattern implements backgrounds, traces, reachability hints, and tooltips.
+`create` allocates the root and graphics, and `layout` owns every drawing pass: the runtime calls it once on mount and again when the projection changes, using the live `ctx.state` and `ctx.projection`. This layer omits `update` because the darkness pattern is fixed for the lifetime of one runtime. A layer whose shading changes after accepted moves or reset could add `update(state)` to redraw from each after-state. Place the layer after `entityLayer()` if it should cover entities, or before if it should sit behind them. The same pattern implements backgrounds, traces, reachability hints, and tooltips.
 
 ## Shared context
 

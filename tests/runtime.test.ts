@@ -13,6 +13,7 @@ import {
   type Direction,
   type Entity,
   type GameState,
+  type SessionHistory,
   type Transition,
 } from "../src/core";
 import {
@@ -213,6 +214,7 @@ function baseRuntime(
     keyboardTarget?: EventTarget;
     stage?: Container;
     initialState?: TestState;
+    history?: SessionHistory<TestState>;
     viewport?: { x: number; y: number; width: number; height: number };
   } = {},
 ): {
@@ -228,6 +230,7 @@ function baseRuntime(
         presentation: options.presentation ?? defaultPresentation(),
       },
       initialState: options.initialState ?? testState(),
+      history: options.history,
       stage,
       viewport: options.viewport ?? { x: 0, y: 0, width: 100, height: 100 },
       hooks: options.hooks,
@@ -647,6 +650,7 @@ describe("GameRuntime", () => {
 
   it("supports multiple entity layers and ordered custom layers", async () => {
     const order: string[] = [];
+    const layouts: string[] = [];
     const customLayer = (name: string) => ({
       create(ctx: VisualContext<TestState>): Layer<TestState, TestAction> {
         order.push(name);
@@ -656,6 +660,9 @@ describe("GameRuntime", () => {
         root.addChild(graphic);
         return {
           root,
+          layout() {
+            layouts.push(name);
+          },
           update(state, transition) {
             root.position.set(
               cellRect(ctx.projection, 0, 0).x,
@@ -684,6 +691,16 @@ describe("GameRuntime", () => {
     await runtime.mount();
 
     expect(order).toEqual(["background", "separator", "overlay"]);
+    expect(layouts).toEqual(["background", "separator", "overlay"]);
+    runtime.setViewport({ x: 0, y: 0, width: 120, height: 90 });
+    expect(layouts).toEqual([
+      "background",
+      "separator",
+      "overlay",
+      "background",
+      "separator",
+      "overlay",
+    ]);
     const stageRoot = runtime["root"] as Container;
     expect(stageRoot.children.map((child) => child.label)).toEqual([
       "background",
@@ -881,6 +898,28 @@ describe("GameRuntime", () => {
     runtime.reset();
     await waitUntilIdle(runtime);
     expect(session.state.entities[0].pos).toMatchObject({ x: 1, y: 1 });
+  });
+
+  it("restores a session from supplied history", async () => {
+    const { runtime: first, session: original } = baseRuntime();
+    await first.mount();
+    first.dispatch("right");
+    await waitUntilIdle(first);
+    first.dispatch("right");
+    await waitUntilIdle(first);
+    const saved = [...original.history];
+    expect(original.historyLength).toBe(2);
+
+    const { runtime, session } = baseRuntime({ history: saved });
+    await runtime.mount();
+    expect(session.state.entities[0].pos).toMatchObject({ x: 3, y: 1 });
+    expect(session.historyLength).toBe(2);
+    expect(session.canUndo).toBe(true);
+
+    runtime.undo();
+    await waitUntilIdle(runtime);
+    expect(session.state.entities[0].pos).toMatchObject({ x: 2, y: 1 });
+    expect(session.historyLength).toBe(1);
   });
 
   it("cancels in-flight animation on quit and preserves hook cleanup", async () => {

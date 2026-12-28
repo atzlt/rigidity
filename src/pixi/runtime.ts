@@ -4,8 +4,10 @@ import {
   gridHeight,
   gridWidth,
   type Entity,
+  restoreSession,
   type GameState,
   type Session,
+  type SessionHistory,
   type Transition,
 } from "../core";
 import {
@@ -65,6 +67,12 @@ export interface GameHooks<S extends GameState, A> {
 export interface GameRuntimeOptions<S extends GameState, A> {
   game: Game<S, A>;
   initialState: S;
+  /**
+   * Saved session history from initial to current. When supplied, the runtime
+   * restores its session from this history instead of starting fresh from
+   * `initialState`.
+   */
+  history?: SessionHistory<S>;
   /** Host Pixi container the scene is mounted into. */
   stage: Container;
   /** Area of the stage in stage-local pixels used by the projection. */
@@ -152,7 +160,9 @@ export class GameRuntime<S extends GameState, A> {
   constructor(options: GameRuntimeOptions<S, A>) {
     this.presentation = options.game.presentation;
     this.hooks = options.hooks ?? {};
-    this.session = createSession(options.game.rules, options.initialState);
+    this.session = options.history
+      ? restoreSession(options.game.rules, options.history)
+      : createSession(options.game.rules, options.initialState);
     this.bindings = this.presentation.input ?? {};
     this.stage = options.stage;
     this.projectionFactory = this.presentation.projection ?? fitProjection();
@@ -257,6 +267,10 @@ export class GameRuntime<S extends GameState, A> {
         this.root.addChild(instance.root);
         this.layers.push({ kind: "custom", root: instance.root, instance });
       }
+    }
+
+    for (const layer of this.layers) {
+      if (layer.kind === "custom") layer.instance.layout?.(this.currentProjection);
     }
 
     const state = this.session.state;

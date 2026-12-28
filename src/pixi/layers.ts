@@ -11,7 +11,7 @@ export interface Layer<S extends GameState, A> {
   readonly root: Container;
   /** Called on mount and with the after-state during reconcile and finalize. */
   update?(state: S, transition?: Transition<S, A>): void;
-  /** Called when the projection changes and pixel geometry must be rebuilt. */
+  /** Called once at mount and whenever the projection changes to draw pixel geometry. */
   layout?(projection: Projection): void;
   /** Releases layer-local resources when the layer is destroyed. */
   destroy?(): void;
@@ -140,8 +140,6 @@ export function boardLayer<S extends GameState, A>(
         }
         grid.stroke({ width: strokeWidth, color: gridColor, alpha: gridAlpha });
       };
-
-      draw(ctx.state);
 
       return {
         root,

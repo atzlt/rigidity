@@ -1,3 +1,4 @@
+import { cloneDeep } from "lodash";
 import { Point } from "pixi.js";
 import { describe, expect, it } from "vitest";
 import {
@@ -19,6 +20,7 @@ import {
   isWalkable,
   maskToPoints,
   removeEntity,
+  restoreSession,
   samePos,
   stepPos,
   toVec,
@@ -172,7 +174,8 @@ describe("Session", () => {
   it("dispatches accepted and rejected actions without corrupting state", () => {
     const session = createSession(walkerRules, walkerState());
     expect(session.status).toBe("unsolved");
-    expect(session.state).not.toBe(session.initial);
+    expect(session.state).toBe(session.initial);
+    expect(session.history).toEqual([session.initial]);
     expect(session.state.entities[0].pos).toBeInstanceOf(Point);
 
     expect(session.dispatch("left")).toBeNull();
@@ -239,6 +242,32 @@ describe("Session", () => {
     expect(undoReset.deltas).toEqual([{ type: "transition", id: 1, to: { pos: new Point(1, 0) } }]);
     expect(session.undo()!.after.entities[0].pos).toMatchObject({ x: 0, y: 0 });
     expect(session.undo()).toBeNull();
+  });
+
+  it("restores a saved history with its current state and undo stack", () => {
+    const session = createSession(walkerRules, walkerState());
+    session.dispatch("right");
+    session.reset();
+    const saved = cloneDeep(session.history);
+
+    session.dispatch("right");
+    session.dispatch("right");
+    expect(session.status).toBe("solved");
+
+    const restored = restoreSession(walkerRules, saved);
+    expect(restored.state.entities[0].pos).toMatchObject({ x: 0, y: 0 });
+    expect(restored.initial.entities[0].pos).toMatchObject({ x: 0, y: 0 });
+    expect(restored.status).toBe("unsolved");
+    expect(restored.historyLength).toBe(2);
+    expect(restored.canUndo).toBe(true);
+
+    restored.undo();
+    expect(restored.state.entities[0].pos).toMatchObject({ x: 1, y: 0 });
+    restored.undo();
+    expect(restored.state.entities[0].pos).toMatchObject({ x: 0, y: 0 });
+    expect(restored.canUndo).toBe(false);
+    expect(saved).toHaveLength(3);
+    expect(() => restoreSession(walkerRules, [])).toThrow("at least one state");
   });
 
   it("keeps unbounded history", () => {
@@ -404,13 +433,13 @@ describe("Session", () => {
       clone: (state: WalkerState) => (clones++, structuredClone(state)),
     };
     const session = createSession(custom, walkerState());
-    expect(clones).toBe(2);
+    expect(clones).toBe(1);
     session.dispatch("right");
-    expect(clones).toBe(3);
+    expect(clones).toBe(2);
     session.undo();
-    expect(clones).toBe(3);
+    expect(clones).toBe(2);
     expect(session.reset()).not.toBeNull();
-    expect(clones).toBe(4);
+    expect(clones).toBe(3);
   });
 
   it("reports solved immediately when the initial state is already solved", () => {

@@ -36,19 +36,20 @@ window.addEventListener("resize", () => {
 });
 ```
 
-The runtime creates the session from `game.rules` and `initialState`, adds its scene root to the stage, and never resizes the application or removes unrelated stage children. The host owns application lifecycle, assets, HUD, menus, and everything outside the viewport.
+The runtime creates the session from `game.rules` and `initialState` with `createSession`, or from a supplied `history` with `restoreSession` so a restored level keeps its current state and undo stack. It adds its scene root to the stage and never resizes the application or removes unrelated stage children. The host owns application lifecycle, assets, HUD, menus, and everything outside the viewport.
 
 Options:
 
-| Option           | Required | Meaning                                                                   |
-| ---------------- | -------- | ------------------------------------------------------------------------- |
-| `game`           | yes      | Complete `{ rules, presentation }` definition.                            |
-| `initialState`   | yes      | State passed to `createSession`; cloned by the session.                   |
-| `stage`          | yes      | Host `Container` the scene mounts into.                                   |
-| `viewport`       | yes      | Stage-local pixel rectangle reserved for the board projection.            |
-| `hooks`          | no       | Runtime lifecycle callbacks.                                              |
-| `keyboard`       | no       | Attach keyboard listener; defaults to `true`.                             |
-| `keyboardTarget` | no       | Event target for keyboard listeners; defaults to `window` when available. |
+| Option           | Required | Meaning                                                                            |
+| ---------------- | -------- | ---------------------------------------------------------------------------------- |
+| `game`           | yes      | Complete `{ rules, presentation }` definition.                                     |
+| `initialState`   | yes      | State passed to `createSession`; cloned by the session.                            |
+| `history`        | no       | Saved session history from initial to current; restores the session when supplied. |
+| `stage`          | yes      | Host `Container` the scene mounts into.                                            |
+| `viewport`       | yes      | Stage-local pixel rectangle reserved for the board projection.                     |
+| `hooks`          | no       | Runtime lifecycle callbacks.                                                       |
+| `keyboard`       | no       | Attach keyboard listener; defaults to `true`.                                      |
+| `keyboardTarget` | no       | Event target for keyboard listeners; defaults to `window` when available.          |
 
 If session construction fails (`rules.clone` or `rules.isSolved` throws), the runtime constructor throws before mounting.
 
@@ -73,7 +74,7 @@ handle.runtime.dispatch("up");
 await handle.destroy();
 ```
 
-`PlayOptions` extends the runtime options without `game`, `initialState`, `stage`, and `viewport`, adding:
+`PlayOptions` extends the runtime options without `game`, `initialState`, `stage`, and `viewport`, adding `history?: SessionHistory<S>` from the runtime options plus:
 
 - `container?: HTMLElement` — element the canvas is appended to; defaults to `document.body`.
 - `resizeTo?: Window | HTMLElement | null` — resize target; defaults to `window`, or `null` for fixed 800×600.

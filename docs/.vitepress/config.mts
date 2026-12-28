@@ -30,6 +30,7 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: "Tutorial", link: "/tutorial/" },
+      { text: "Advanced tour", link: "/advanced-tour/" },
       { text: "Guide", link: "/guide/" },
       { text: "API reference", link: "/reference/" },
     ],
@@ -50,6 +51,27 @@ export default defineConfig({
             { text: "9. Add a bump animation", link: "/tutorial/09-animator" },
             { text: "10. Edit levels in the browser", link: "/tutorial/10-workbench" },
             { text: "11. Next experiments", link: "/tutorial/11-next-steps" },
+          ],
+        },
+      ],
+      "/advanced-tour/": [
+        {
+          text: "Advanced tour",
+          items: [
+            { text: "Overview", link: "/advanced-tour/" },
+            { text: "1. Start the advanced example", link: "/advanced-tour/01-run" },
+            { text: "2. Give every level its own state", link: "/advanced-tour/02-levels" },
+            { text: "3. Portals, global undo, and local reset", link: "/advanced-tour/03-portals" },
+            {
+              text: "4. Draw a colored board with a custom layer",
+              link: "/advanced-tour/04-board",
+            },
+            {
+              text: "5. Let the background follow the player",
+              link: "/advanced-tour/05-background",
+            },
+            { text: "6. Assemble the presentation and page", link: "/advanced-tour/06-assembly" },
+            { text: "7. Where to take it further", link: "/advanced-tour/07-next" },
           ],
         },
       ],

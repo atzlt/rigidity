@@ -152,7 +152,7 @@ const player = addEntity(initialState, { type: "player", pos: levelData.player.c
 initialState.playerId = player.id;
 ```
 
-Build the initial state from fresh arrays and points, add entities in a deterministic order, record any `id` values the rules need later, and initialize counters and flags. `createSession` snapshots that state into `session.initial` and works on a separate clone for `session.state`, so later host mutations do not affect the session. If constructing the initial state fails because of invalid semantics (a missing player, unreachable goal), throw before creating the session; callers and the workbench catch those errors and present them to the author.
+Build the initial state from fresh arrays and points, add entities in a deterministic order, record any `id` values the rules need later, and initialize counters and flags. `createSession` clones that state into the first entry of `session.history`, which is also `session.initial` and, until the first step or reset, `session.state`, so later host mutations do not affect the session. If constructing the initial state fails because of invalid semantics (a missing player, unreachable goal), throw before creating the session; callers and the workbench catch those errors and present them to the author.
 
 ### `step(draft, action)`
 

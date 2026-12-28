@@ -5,6 +5,12 @@ import type { Delta, GameState, PropertyChange, Rules } from "./rules";
 export type SessionStatus = "unsolved" | "solved";
 /** The three kinds of state transitions a session can produce. */
 export type TransitionKind = "step" | "undo" | "reset";
+/**
+ * The state snapshots of one level from its initial state to its current
+ * state. The last entry is the current state; the earlier entries are the
+ * undo history. Treat snapshots as read-only.
+ */
+export type SessionHistory<S extends GameState> = readonly S[];
 
 /**
  * One accepted state change. `before` and `after` are full state snapshots;
@@ -71,32 +77,47 @@ function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
 }
 
 /**
- * Headless state machine for one level. It owns the current state, an
- * unbounded undo history, solved status, and the transitions returned by
- * `dispatch`, `undo`, and `reset`.
+ * Headless state machine for one level. The rules and the state history are
+ * separate: the history is a plain sequence of snapshots from initial to
+ * current, and the solved flag is recomputed from it. `dispatch`, `undo`, and
+ * `reset` return the transitions that describe changes to that history.
  */
 export class Session<S extends GameState, A> {
   private readonly rules: Rules<S, A>;
   private readonly cloneState: (state: S) => S;
-  private readonly past: S[] = [];
-  private current: S;
+  private readonly states: S[];
   private solved: boolean;
 
-  /** The initial state snapshot supplied to the session. */
-  readonly initial: S;
-
-  /** Prefer `createSession(rules, initialState)` for a typed entry point. */
-  constructor(rules: Rules<S, A>, initialState: S) {
+  /**
+   * Prefer `createSession(rules, initialState)` for a fresh level and
+   * `restoreSession(rules, history)` for a saved history. When `history` is
+   * supplied, it is the complete sequence from initial to current and
+   * `initialState` is ignored.
+   */
+  constructor(rules: Rules<S, A>, initialState: S, history?: SessionHistory<S>) {
     this.rules = rules;
     this.cloneState = rules.clone ?? defaultClone;
-    this.initial = this.cloneState(initialState);
-    this.current = this.cloneState(this.initial);
-    this.solved = rules.isSolved(this.current);
+    const source = history ?? [initialState];
+    if (source.length === 0) {
+      throw new Error("Session history must contain at least one state");
+    }
+    this.states = source.map((state) => this.cloneState(state));
+    this.solved = rules.isSolved(this.state);
   }
 
-  /** The current state snapshot. Treat it as read-only from outside the session. */
+  /** The initial state snapshot at the start of the history. */
+  get initial(): S {
+    return this.states[0];
+  }
+
+  /** The current state snapshot, the last entry of the history. */
   get state(): S {
-    return this.current;
+    return this.states[this.states.length - 1];
+  }
+
+  /** The full state history from initial to current. Treat it as read-only. */
+  get history(): SessionHistory<S> {
+    return this.states;
   }
 
   /** Whether the current state satisfies `rules.isSolved`. */
@@ -106,12 +127,12 @@ export class Session<S extends GameState, A> {
 
   /** True when `undo()` would return a transition. */
   get canUndo(): boolean {
-    return this.past.length > 0;
+    return this.states.length > 1;
   }
 
-  /** Number of states currently stored on the undo stack. */
+  /** Number of previous states currently available to undo. */
   get historyLength(): number {
-    return this.past.length;
+    return this.states.length - 1;
   }
 
   /**
@@ -121,13 +142,12 @@ export class Session<S extends GameState, A> {
   dispatch(action: A): Transition<S, A> | null {
     if (this.solved) return null;
 
-    const before = this.current;
+    const before = this.state;
     const draft = this.cloneState(before);
     const deltas = this.rules.step(draft, action);
     if (deltas === null) return null;
 
-    this.past.push(before);
-    this.current = draft;
+    this.states.push(draft);
     this.solved = this.rules.isSolved(draft);
 
     return {
@@ -140,36 +160,35 @@ export class Session<S extends GameState, A> {
   }
 
   /**
-   * Restores the previous state and derives deltas by diffing before and after.
-   * Reset entries are part of history, so undo can reverse a reset.
+   * Removes the current state from the history and returns the previous one.
+   * Deltas are derived by diffing before and after. Reset entries are part of
+   * history, so undo can reverse a reset.
    */
   undo(): Transition<S, A> | null {
-    const previous = this.past.pop();
-    if (!previous) return null;
+    if (this.states.length <= 1) return null;
 
-    const before = this.current;
-    this.current = previous;
-    this.solved = this.rules.isSolved(previous);
+    const before = this.state;
+    this.states.pop();
+    const after = this.state;
+    this.solved = this.rules.isSolved(after);
 
     return {
       kind: "undo",
       before,
-      after: previous,
-      deltas: stateDeltas(before, previous),
+      after,
+      deltas: stateDeltas(before, after),
     };
   }
 
   /**
-   * Restores a fresh clone of `initial` without clearing history. The pre-reset
-   * state is pushed onto the undo stack, so the next undo reverses the reset.
+   * Appends a fresh clone of `initial` to the history without clearing it.
+   * The next undo therefore reverses the reset itself.
    */
   reset(): Transition<S, A> | null {
-    const before = this.current;
+    const before = this.state;
     const after = this.cloneState(this.initial);
 
-    // Reset is part of history: the next undo reverses the reset itself.
-    this.past.push(before);
-    this.current = after;
+    this.states.push(after);
     this.solved = this.rules.isSolved(after);
 
     return {
@@ -190,4 +209,20 @@ export function createSession<S extends GameState, A>(
   initialState: S,
 ): Session<S, A> {
   return new Session<S, A>(rules, initialState);
+}
+
+/**
+ * Creates a session from rules and a previously saved history, preserving its
+ * current state and undo stack. The history starts with the initial state and
+ * ends with the current state. Throws when the history is empty.
+ */
+export function restoreSession<S extends GameState, A>(
+  rules: Rules<S, A>,
+  history: SessionHistory<S>,
+): Session<S, A> {
+  const initial = history[0];
+  if (!initial) {
+    throw new Error("Session history must contain at least one state");
+  }
+  return new Session<S, A>(rules, initial, history);
 }

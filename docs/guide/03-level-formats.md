@@ -102,7 +102,7 @@ state.playerId = created.id;
 return state;
 ```
 
-The returned value is the initial state passed to `createSession(rules, state)` in headless code or as `initialState` to `GameRuntime`/`play(game, state, ...)`. The session snapshots it and clones a working state, so the parser does not need to hand out session-owned snapshots. Build fresh arrays and points anyway; do not share mutable containers between states you create.
+The returned value is the initial state passed to `createSession(rules, state)` in headless code or as `initialState` to `GameRuntime`/`play(game, state, ...)`. The session clones it into the first history snapshot and clones each later draft, so the parser does not need to hand out session-owned snapshots. Build fresh arrays and points anyway; do not share mutable containers between states you create.
 
 If a game needs programmatic levels in tests or tools, skip text: construct the same state object directly and pass it to `createSession`. Text parsing is only needed when a human or workbench edits text.
 

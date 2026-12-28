@@ -53,9 +53,15 @@ await play(session, {
 
 The [tutorial](./docs/tutorial/index.md) builds a complete push puzzle from scratch, moving from headless rules and tests through Pixi views, hooks, custom animation, and the workbench.
 
+## Examples
+
+- **[Minimal example](./examples/minimal/main.ts)** — the tutorial project. Run `npm run dev` and open the root page; append `?editor` for the level workbench.
+- **[Advanced example](./examples/advanced/main.ts)** — colored cells that tint the background, a custom board layer, entrance and exit animations, and portals between separate per-level states. A host game controller tears down one level and mounts the next, with global undo and per-level reset. Run `npm run dev` and open `/advanced.html` (or `dist/advanced.html` after a build).
+
 ## Documentation
 
-- **[Tutorial](./docs/tutorial/index.md)** — a 12-chapter hands-on build of a playable puzzle.
+- **[Tutorial](./docs/tutorial/index.md)** — a hands-on build of a playable puzzle.
+- **[Advanced tour](./docs/advanced-tour/index.md)** — a concise tour of the advanced example: custom layers, multi-level portals, global undo, and local reset.
 - **[Guide](./docs/guide/index.md)** — a 15-chapter in-depth guide to the execution model, rules, sessions, deltas, presentation, animation, runtime, hooks, editor, integration, and design boundaries.
 - **[API reference](./docs/reference/index.md)** — generated from the public source exports and their JSDoc comments.
 
