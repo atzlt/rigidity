@@ -10,9 +10,9 @@ export type TransitionKind = "step" | "undo" | "reset";
  * One accepted state change. `before` and `after` are full state snapshots;
  * `deltas` carry the ordered effects used by a runtime or animator.
  */
-export interface Transition<S extends GameState = GameState> {
+export interface Transition<S extends GameState = GameState, A = string> {
   kind: TransitionKind;
-  action?: string;
+  action?: A;
   before: S;
   after: S;
   deltas: Delta[];
@@ -75,8 +75,8 @@ function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
  * unbounded undo history, solved status, and the transitions returned by
  * `dispatch`, `undo`, and `reset`.
  */
-export class Session<S extends GameState = GameState> {
-  private readonly rules: Rules<S>;
+export class Session<S extends GameState = GameState, A = string> {
+  private readonly rules: Rules<S, A>;
   private readonly cloneState: (state: S) => S;
   private readonly past: S[] = [];
   private current: S;
@@ -86,7 +86,7 @@ export class Session<S extends GameState = GameState> {
   readonly initial: S;
 
   /** Prefer `createSession(rules, initialState)` for a typed entry point. */
-  constructor(rules: Rules<S>, initialState: S) {
+  constructor(rules: Rules<S, A>, initialState: S) {
     this.rules = rules;
     this.cloneState = rules.clone ?? defaultClone;
     this.initial = this.cloneState(initialState);
@@ -118,7 +118,7 @@ export class Session<S extends GameState = GameState> {
    * Applies a game action to a clone of the current state. Returns `null` when
    * the level is solved or the rules reject the action.
    */
-  dispatch(action: string): Transition<S> | null {
+  dispatch(action: A): Transition<S, A> | null {
     if (this.solved) return null;
 
     const before = this.current;
@@ -143,7 +143,7 @@ export class Session<S extends GameState = GameState> {
    * Restores the previous state and derives deltas by diffing before and after.
    * Reset entries are part of history, so undo can reverse a reset.
    */
-  undo(): Transition<S> | null {
+  undo(): Transition<S, A> | null {
     const previous = this.past.pop();
     if (!previous) return null;
 
@@ -163,7 +163,7 @@ export class Session<S extends GameState = GameState> {
    * Restores a fresh clone of `initial` without clearing history. The pre-reset
    * state is pushed onto the undo stack, so the next undo reverses the reset.
    */
-  reset(): Transition<S> | null {
+  reset(): Transition<S, A> | null {
     const before = this.current;
     const after = this.cloneState(this.initial);
 
@@ -185,6 +185,9 @@ export class Session<S extends GameState = GameState> {
  * Creates a session from a rules object and an initial game state. Prefer
  * this over calling the `Session` constructor directly.
  */
-export function createSession<S extends GameState>(rules: Rules<S>, initialState: S): Session<S> {
-  return new Session<S>(rules, initialState);
+export function createSession<S extends GameState, A = string>(
+  rules: Rules<S, A>,
+  initialState: S,
+): Session<S, A> {
+  return new Session<S, A>(rules, initialState);
 }

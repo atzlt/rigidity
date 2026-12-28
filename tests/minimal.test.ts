@@ -1,6 +1,6 @@
 import { Point } from "pixi.js";
 import { describe, expect, it } from "vitest";
-import { createSession, entitiesOfType, entityById, samePos } from "../src/core";
+import { createSession, entitiesOfType, entityById, samePos, type Direction } from "../src/core";
 import {
   parsePushLevel,
   pushFormat,
@@ -89,7 +89,7 @@ describe("minimal push rules", () => {
     expect(state.map).not.toBe(initialPushState().map);
   });
 
-  it("moves the player, rejects walls and unknown actions", () => {
+  it("moves the player and rejects walls", () => {
     const state = initialPushState();
     const player = entityById(state, state.playerId)!;
     const start = player.pos.clone();
@@ -100,7 +100,6 @@ describe("minimal push rules", () => {
     expect(player.pos).toMatchObject({ x: 1, y: 1 });
     expect(player.pos).not.toBe(start);
 
-    expect(pushRules.step(state, "jump")).toBeNull();
     expect(pushRules.step(state, "up")).toBeNull();
     expect(player.pos).toMatchObject({ x: 1, y: 1 });
   });
@@ -135,7 +134,8 @@ describe("minimal push rules", () => {
   it("detects solved only when every box is on a goal", () => {
     const state = initialPushState();
     expect(pushRules.isSolved(state)).toBe(false);
-    for (const action of ["right", "left", "down", "right"]) {
+    const actions: Direction[] = ["right", "left", "down", "right"];
+    for (const action of actions) {
       expect(pushRules.step(state, action)).not.toBeNull();
     }
     const boxes = entitiesOfType(state, "box");

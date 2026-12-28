@@ -21,11 +21,6 @@ export const DIRECTION_VECTOR: Readonly<Record<Direction, Point>> = {
   right: new Point(1, 0),
 };
 
-/** Type guard for a direction string. */
-export function isDirection(value: string): value is Direction {
-  return value === "up" || value === "down" || value === "left" || value === "right";
-}
-
 /** Returns a fresh vector for a direction. */
 export function toVec(direction: Direction): Point {
   const [x, y] = VECTORS[direction];

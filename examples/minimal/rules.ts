@@ -1,9 +1,8 @@
-import type { Delta, Entity, GameState } from "../../src/core";
+import type { Delta, Direction, Entity, GameState } from "../../src/core";
 import {
   defineRules,
   entitiesOfType,
   entityById,
-  isDirection,
   isWalkable,
   samePos,
   stepPos,
@@ -19,9 +18,8 @@ export interface PushState extends GameState {
  * pushes it one cell further when the cell behind it is free. Solved when
  * every box sits on a goal.
  */
-export const pushRules = defineRules<PushState>({
+export const pushRules = defineRules<PushState, Direction>({
   step(draft, action) {
-    if (!isDirection(action)) return null;
     const player = entityById(draft, draft.playerId);
     if (!player) return null;
 

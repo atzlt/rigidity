@@ -63,8 +63,8 @@ The logical rules of one game over its state type `S`. Rules mutate only
 the draft passed to `step`.
 
 ```ts
-export interface Rules<S extends GameState = GameState> {
-  step(draft: S, action: string): Delta[] | null;
+export interface Rules<S extends GameState = GameState, A = string> {
+  step(draft: S, action: A): Delta[] | null;
   isSolved(state: S): boolean;
   clone?(state: S): S;
 }
@@ -113,7 +113,7 @@ Identity helper that gives a typed `Rules` object without changing its runtime v
 - `rules` — The rules implementation.
 
 ```ts
-function defineRules<S extends GameState>(rules: Rules<S>): Rules<S>;
+function defineRules<S extends GameState, A = string>(rules: Rules<S, A>): Rules<S, A>;
 ```
 
 ### isTransitionDelta

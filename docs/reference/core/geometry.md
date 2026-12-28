@@ -112,14 +112,6 @@ True when (x, y) lies inside the grid's bounding extent.
 function inBounds(grid: Grid<unknown>, x: number, y: number): boolean;
 ```
 
-### isDirection
-
-Type guard for a direction string.
-
-```ts
-function isDirection(value: string): value is Direction;
-```
-
 ### isWalkable
 
 Reads a boolean map safely; missing cells are not walkable.

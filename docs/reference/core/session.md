@@ -13,7 +13,7 @@ unbounded undo history, solved status, and the transitions returned by
 `dispatch`, `undo`, and `reset`.
 
 ```ts
-export class Session<S extends GameState = GameState>
+export class Session<S extends GameState = GameState, A = string>
 ```
 
 **Members**
@@ -31,7 +31,7 @@ readonly initial: S;
 Prefer `createSession(rules, initialState)` for a typed entry point.
 
 ```ts
-constructor(rules: Rules<S>, initialState: S);
+constructor(rules: Rules<S, A>, initialState: S);
 ```
 
 #### state
@@ -72,7 +72,7 @@ Applies a game action to a clone of the current state. Returns `null` when
 the level is solved or the rules reject the action.
 
 ```ts
-dispatch(action: string): Transition<S> | null;
+dispatch(action: A): Transition<S, A> | null;
 ```
 
 #### undo
@@ -81,7 +81,7 @@ Restores the previous state and derives deltas by diffing before and after.
 Reset entries are part of history, so undo can reverse a reset.
 
 ```ts
-undo(): Transition<S> | null;
+undo(): Transition<S, A> | null;
 ```
 
 #### reset
@@ -90,7 +90,7 @@ Restores a fresh clone of `initial` without clearing history. The pre-reset
 state is pushed onto the undo stack, so the next undo reverses the reset.
 
 ```ts
-reset(): Transition<S> | null;
+reset(): Transition<S, A> | null;
 ```
 
 ## Interfaces
@@ -101,9 +101,9 @@ One accepted state change. `before` and `after` are full state snapshots;
 `deltas` carry the ordered effects used by a runtime or animator.
 
 ```ts
-export interface Transition<S extends GameState = GameState> {
+export interface Transition<S extends GameState = GameState, A = string> {
   kind: TransitionKind;
-  action?: string;
+  action?: A;
   before: S;
   after: S;
   deltas: Delta[];
@@ -136,5 +136,8 @@ Creates a session from a rules object and an initial game state. Prefer
 this over calling the `Session` constructor directly.
 
 ```ts
-function createSession<S extends GameState>(rules: Rules<S>, initialState: S): Session<S>;
+function createSession<S extends GameState, A = string>(
+  rules: Rules<S, A>,
+  initialState: S,
+): Session<S, A>;
 ```

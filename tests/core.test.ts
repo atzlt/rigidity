@@ -14,7 +14,6 @@ import {
   findEntity,
   gridHeight,
   gridWidth,
-  isDirection,
   isTransitionDelta,
   isUpdateDelta,
   isWalkable,
@@ -23,6 +22,7 @@ import {
   samePos,
   stepPos,
   toVec,
+  type Direction,
   type Entity,
   type GameState,
 } from "../src/core";
@@ -36,8 +36,7 @@ describe("geometry", () => {
     expect(DIRECTION_VECTOR.up).toMatchObject({ x: 0, y: -1 });
     expect(toVec("right")).toMatchObject({ x: 1, y: 0 });
     expect(toVec("right")).not.toBe(DIRECTION_VECTOR.right);
-    expect(isDirection("up")).toBe(true);
-    expect(isDirection("north")).toBe(false);
+    expect(DIRECTION_VECTOR.left).toMatchObject({ x: -1, y: 0 });
   });
 
   it("does basic point arithmetic and stepping", () => {
@@ -144,9 +143,8 @@ describe("entities", () => {
 
 type WalkerState = GameState & { playerId: number };
 
-const walkerRules = defineRules<WalkerState>({
+const walkerRules = defineRules<WalkerState, Direction>({
   step(draft, action) {
-    if (!isDirection(action)) return null;
     const player = entityById(draft, draft.playerId)!;
     const next = stepPos(player.pos, action);
     if (!isWalkable(draft.map, next)) return null;
@@ -254,7 +252,7 @@ describe("Session", () => {
   });
 
   it("preserves rule-emitted deltas when different actions reach the same state", () => {
-    const actionRules = defineRules<WalkerState>({
+    const actionRules = defineRules<WalkerState, "walk" | "blink">({
       step(draft, action) {
         if (action !== "walk" && action !== "blink") return null;
         const player = entityById(draft, draft.playerId)!;
@@ -288,7 +286,7 @@ describe("Session", () => {
     interface PaintState extends GameState {
       entities: PaintEntity[];
     }
-    const paintRules = defineRules<PaintState>({
+    const paintRules = defineRules<PaintState, "dim">({
       step(draft, action) {
         if (action !== "dim") return null;
         const lamp = draft.entities[0];
@@ -344,7 +342,7 @@ describe("Session", () => {
   });
 
   it("diffs entity additions and removals for undo and reset deltas", () => {
-    const bagRules = defineRules<GameState>({
+    const bagRules = defineRules<GameState, "summon" | "banish">({
       step(draft, action) {
         if (action === "summon") {
           draft.entities.push({ id: 2, type: "b", pos: new Point(0, 0) });
@@ -375,7 +373,7 @@ describe("Session", () => {
   });
 
   it("diffs undo and reset even when step emits no deltas", () => {
-    const bareRules = defineRules<WalkerState>({
+    const bareRules = defineRules<WalkerState, "right">({
       step(draft, action) {
         if (action !== "right") return null;
         draft.entities[0].pos = new Point(1, 0);

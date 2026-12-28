@@ -74,13 +74,13 @@ export function isUpdateDelta(delta: Delta): delta is UpdateDelta {
  * The logical rules of one game over its state type `S`. Rules mutate only
  * the draft passed to `step`.
  */
-export interface Rules<S extends GameState = GameState> {
+export interface Rules<S extends GameState = GameState, A = string> {
   /**
    * Applies one action to a mutable draft of the state.
    * Returns `null` when the action is rejected, otherwise the ordered deltas
    * produced by the action (possibly empty).
    */
-  step(draft: S, action: string): Delta[] | null;
+  step(draft: S, action: A): Delta[] | null;
   /** Returns true when the level is complete and no further actions are accepted. */
   isSolved(state: S): boolean;
   /** Snapshot function; defaults to lodash `cloneDeep`. */
@@ -91,6 +91,6 @@ export interface Rules<S extends GameState = GameState> {
  * Identity helper that gives a typed `Rules` object without changing its runtime value.
  * @param rules The rules implementation.
  */
-export function defineRules<S extends GameState>(rules: Rules<S>): Rules<S> {
+export function defineRules<S extends GameState, A = string>(rules: Rules<S, A>): Rules<S, A> {
   return rules;
 }

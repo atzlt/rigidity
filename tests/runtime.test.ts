@@ -7,11 +7,11 @@ import {
   createSession,
   defineRules,
   entityById,
-  isDirection,
   isTransitionDelta,
   isWalkable,
   removeEntity,
   stepPos,
+  type Direction,
   type Entity,
   type GameState,
   type Transition,
@@ -35,16 +35,22 @@ interface TestState extends GameState {
   solved: boolean;
 }
 
-const testRules = defineRules<TestState>({
+type TestAction =
+  Direction | "charge" | "spawn" | "despawn" | "solve" | "retype" | "blink" | "transition";
+
+const testRules = defineRules<TestState, TestAction>({
   step(draft, action) {
     const player = entityById(draft, draft.playerId)!;
-    if (isDirection(action)) {
-      const target = stepPos(player.pos, action);
-      if (!isWalkable(draft.map, target)) return null;
-      player.pos = target;
-      return [{ type: "transition", id: player.id, to: { pos: target } }];
-    }
     switch (action) {
+      case "up":
+      case "down":
+      case "left":
+      case "right": {
+        const target = stepPos(player.pos, action);
+        if (!isWalkable(draft.map, target)) return null;
+        player.pos = target;
+        return [{ type: "transition", id: player.id, to: { pos: target } }];
+      }
       case "charge": {
         player.charge += 1;
         return [{ type: "charged", id: player.id }];
