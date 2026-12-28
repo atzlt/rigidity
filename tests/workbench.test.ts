@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Direction } from "../src/core";
 import { pushFormat, starterLevelText } from "../examples/minimal/level";
 import { pushPresentation } from "../examples/minimal/presentation";
-import { pushRules, type PushState } from "../examples/minimal/rules";
+import { pushRules } from "../examples/minimal/rules";
+import type { PushState } from "../examples/minimal/level";
 import type { Game } from "../src/pixi";
 import { mountWorkbench, type WorkbenchHandle } from "../src/editor";
 
@@ -129,7 +130,7 @@ describe("mountWorkbench", () => {
     await handle.run();
     expect(mock.playCalls).toHaveLength(0);
     expect(status.dataset.kind).toBe("error");
-    expect(status.textContent).toContain('Line 2, column 2: unknown tile "X"');
+    expect(status.textContent).toContain('Unknown tile "X" at 1,1');
     expect(editorPane.hidden).toBe(false);
     expect(playHost.hidden).toBe(true);
     expect(root.isConnected).toBe(true);

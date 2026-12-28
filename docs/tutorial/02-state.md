@@ -60,6 +60,7 @@ Now we need something to read the rows. The parser below walks each line, record
 
 ```ts
 export function parseLevel(text: string): PushState {
+  if (text.trim() === "") throw new Error("Level is empty");
   const map: boolean[][] = [];
   const state: PushState = { map, entities: [], playerId: 0 };
 

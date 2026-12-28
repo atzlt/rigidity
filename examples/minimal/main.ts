@@ -1,7 +1,7 @@
-import { play } from "../../src/pixi";
-import { pushFormat, starterLevelText } from "./level";
-import { pushPresentation } from "./presentation";
-import { pushRules } from "./rules";
+import type { Direction } from "../../src/core";
+import { play, type GameHooks } from "../../src/pixi";
+import { game } from "./game";
+import { parseLevel, pushFormat, starterLevelText, type PushState } from "./level";
 import "./style.css";
 
 const app = document.getElementById("app");
@@ -19,7 +19,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function bootGame(): void {
+async function bootGame(): Promise<void> {
   mount.replaceChildren();
 
   const shell = el("div", "demo-shell");
@@ -28,53 +28,58 @@ function bootGame(): void {
   const hint = el("p", "demo-hint", "Arrows/WASD move · Z undo · R reset · Q back to editor");
   const status = el("p", "demo-status", "Playing");
   const editLink = el("a", "demo-link", "Edit level");
-  editLink.href = "#editor";
+  editLink.href = "?editor";
 
   header.append(title, hint, status, editLink);
   const stage = el("div", "demo-stage");
   shell.append(header, stage);
   mount.append(shell);
 
-  void (async () => {
-    try {
-      const initialState = pushFormat.parse(starterLevelText);
-      await play({ rules: pushRules, presentation: pushPresentation }, initialState, {
-        container: stage,
-        resizeTo: stage,
-        background: 0x0b1220,
-        hooks: {
-          solved() {
-            status.textContent = "Solved! Press Q to edit.";
-          },
-          closed() {
-            if (location.hash !== "#editor") location.hash = "#editor";
-          },
-        },
-      });
-    } catch (error) {
-      console.error(error);
-      status.textContent = `Failed to start: ${error instanceof Error ? error.message : String(error)}`;
-    }
-  })();
+  const playingText = "Arrows/WASD move · Z undo · R reset · Q quit";
+  const hooks: GameHooks<PushState, Direction> = {
+    start() {
+      status.textContent = playingText;
+    },
+    transition(_transition, { session }) {
+      if (session.status === "unsolved") status.textContent = playingText;
+    },
+    solved() {
+      status.textContent = "Solved! R resets · Z undoes";
+    },
+    quit() {
+      status.textContent = "Closing…";
+    },
+    closed() {
+      status.textContent = "Closed";
+    },
+  };
+
+  try {
+    await play(game, parseLevel(starterLevelText), {
+      container: stage,
+      resizeTo: stage,
+      background: 0x0b1220,
+      hooks,
+    });
+  } catch (error) {
+    console.error(error);
+    status.textContent = `Failed to start: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
 
 async function bootEditor(): Promise<void> {
   mount.replaceChildren();
   const { mountWorkbench } = await import("../../src/editor");
   mountWorkbench({
-    game: { rules: pushRules, presentation: pushPresentation },
+    game,
     format: pushFormat,
     initialText: starterLevelText,
     storageKey: "rigidity:minimal:draft",
   });
 }
 
-window.addEventListener("hashchange", () => {
-  location.reload();
-});
-
-if (location.hash === "#editor") {
+if (new URLSearchParams(location.search).has("editor")) {
   void bootEditor();
 } else {
-  bootGame();
+  void bootGame();
 }

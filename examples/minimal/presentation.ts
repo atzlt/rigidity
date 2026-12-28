@@ -1,13 +1,10 @@
 import { Texture } from "pixi.js";
 import type { Direction } from "../../src/core";
-import { createDefaultAnimator, type Presentation } from "../../src/pixi";
-import type { PushState } from "./rules";
+import type { Presentation } from "../../src/pixi";
+import { createBoxVisual } from "./box-visual";
+import { pushAnimator } from "./animator";
+import type { PushState } from "./level";
 
-/**
- * Minimal push-puzzle presentation. Entity visuals are ordinary sprite specs;
- * the default projection, board layer, entity layer, animator, and lifecycle
- * work without extra configuration.
- */
 export const pushPresentation: Presentation<PushState, Direction> = {
   entityVisuals: {
     goal: {
@@ -17,12 +14,7 @@ export const pushPresentation: Presentation<PushState, Direction> = {
       tint: 0x3d8f6f,
       order: 0,
     },
-    box: {
-      texture: Texture.WHITE,
-      size: 0.78,
-      tint: 0xd98a3a,
-      order: 1,
-    },
+    box: { create: createBoxVisual },
     player: {
       texture: Texture.WHITE,
       size: 0.86,
@@ -30,9 +22,7 @@ export const pushPresentation: Presentation<PushState, Direction> = {
       order: 2,
     },
   },
-  animator: createDefaultAnimator<PushState, Direction>({
-    timing: { move: 0.12, spawn: 0.18, remove: 0.12, ease: "power1.out" },
-  }),
+  animator: pushAnimator,
   input: {
     actions: {
       ArrowUp: "up",
