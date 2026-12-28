@@ -31,7 +31,7 @@ function pointEntity(id: number, x: number, y: number, extra: Record<string, unk
   return { id, type: "thing", pos: new Point(x, y), ...extra };
 }
 
-describe("geometry", () => {
+describe("helpers", () => {
   it("provides direction vectors and fresh points", () => {
     expect(DIRECTION_VECTOR.up).toMatchObject({ x: 0, y: -1 });
     expect(toVec("right")).toMatchObject({ x: 1, y: 0 });

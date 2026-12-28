@@ -29,7 +29,7 @@ const ENTRY_POINTS = [
     source: "src/core/index.ts",
     modules: {
       entities: "Entities",
-      geometry: "Geometry",
+      helpers: "Helpers",
       rules: "Rules and deltas",
       session: "Sessions and transitions",
     },

@@ -1,12 +1,14 @@
 # 2. Rules, state, and entities
 
-Rules live on the headless side of Rigidity. In this chapter we will look closely at the state shape, the entity helpers, the geometry utilities, and how to build an initial state and write `step` and `isSolved` so that a level's logic stays predictable and testable.
+Rules live on the headless side of Rigidity. In this chapter we will look closely at the state shape, the entity helpers, the core helpers, and how to build an initial state and write `step` and `isSolved` so that a level's logic stays predictable and testable.
 
 ## State is plain, cloneable data
 
 Every game state extends `GameState`:
 
 ```ts
+import type { Grid } from "rigidity/core";
+
 interface Entity<T extends string = string> {
   id: number;
   type: T;
@@ -14,12 +16,12 @@ interface Entity<T extends string = string> {
 }
 
 interface GameState {
-  map: boolean[][]; // map[y][x] === true for walkable cells
+  map: Grid<boolean>; // map[y][x] === true for walkable cells
   entities: Entity[];
 }
 ```
 
-`map` is a grid where `true` means walkable. Rows may be ragged; helpers like `isWalkable`, `cellAt`, and `inBounds` handle row lengths and out-of-range coordinates safely. The board runtime draws floor and grid from this map when the scene mounts.
+`Grid<T>` is a read-only two-dimensional array indexed as `grid[y][x]`. `map` uses `Grid<boolean>`, where `true` means walkable. Rows may be ragged; helpers like `isWalkable`, `cellAt`, and `inBounds` handle row lengths and out-of-range coordinates safely. The board runtime draws floor and grid from this map when the scene mounts.
 
 `entities` holds live objects. Each entity has:
 
@@ -86,7 +88,7 @@ A rule may add or remove entities during `step`, not just at initialization. Whe
 
 ## Geometry helpers
 
-Cell logic should not be trapped in ad-hoc coordinate arithmetic. The geometry module provides:
+Cell logic should not be trapped in ad-hoc coordinate arithmetic. The helpers module provides:
 
 - `Direction` = `"up" | "down" | "left" | "right"`, `DIRECTIONS`, and `DIRECTION_VECTOR`.
 - `toVec(direction)` for a fresh unit `Point`, and `add(a, b)`, `stepPos(pos, direction)` for movement.
@@ -279,7 +281,7 @@ For a larger test suite, build small helper initial states instead of using one 
 ## Summary
 
 - State is plain cloneable data with `map`, `entities`, and game fields.
-- Entity helpers assign and find entities by stable `id`; geometry helpers keep coordinate arithmetic clear.
+- Entity helpers assign and find entities by stable `id`; core helpers keep directions, grids, and coordinate arithmetic clear.
 - `Rules` has `step`, `isSolved`, and optional `clone`.
 - `step` validates, mutates the draft, and returns ordered deltas or `null`.
 - Rules are testable headlessly; deltas describe accepted effects, not just end-state diffs.

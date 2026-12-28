@@ -29,7 +29,7 @@ The framework is split into three entry points:
 
 | Entry point       | What it contains                                                                 |
 | ----------------- | -------------------------------------------------------------------------------- |
-| `rigidity/core`   | State, entities, geometry helpers, typed rules, deltas, and sessions.            |
+| `rigidity/core`   | State, entities, core helpers, typed rules, deltas, and sessions.                |
 | `rigidity/pixi`   | Projection, entity visuals, layers, animator, runtime, explicit input, `play()`. |
 | `rigidity/editor` | An optional CodeMirror workbench for editing and running level text.             |
 

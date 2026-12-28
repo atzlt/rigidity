@@ -6,7 +6,7 @@ Generated from the source exports and their JSDoc comments. Each page covers one
 
 ## Core
 - [Entities](/reference/core/entities) — `src/core/entities.ts`
-- [Geometry](/reference/core/geometry) — `src/core/geometry.ts`
+- [Helpers](/reference/core/helpers) — `src/core/helpers.ts`
 - [Rules and deltas](/reference/core/rules) — `src/core/rules.ts`
 - [Sessions and transitions](/reference/core/session) — `src/core/session.ts`
 

@@ -1,4 +1,5 @@
 import type { Point } from "pixi.js";
+import type { Grid } from "./helpers";
 
 /** A live object in a level state, with a stable numeric id and cell position. */
 export interface Entity<T extends string = string> {
@@ -13,7 +14,7 @@ export interface Entity<T extends string = string> {
  */
 export interface GameState {
   /** Walkable cells (`map[y][x] === true`); ragged rows are allowed. */
-  map: boolean[][];
+  map: Grid<boolean>;
   entities: Entity[];
 }
 

@@ -37,7 +37,7 @@ cloneable data; only `map` and `entities` are read by the framework.
 
 ```ts
 export interface GameState {
-  map: boolean[][];
+  map: Grid<boolean>;
   entities: Entity[];
 }
 ```

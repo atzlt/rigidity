@@ -4,10 +4,10 @@ A map written as text is easy for us to read, but our rules cannot move boxes ar
 
 ```ts
 import { Point } from "pixi.js";
-import { addEntity, type Entity, type GameState } from "rigidity/core";
+import { addEntity, type Entity, type GameState, type Grid } from "rigidity/core";
 
 export interface PushState extends GameState {
-  map: boolean[][];
+  map: Grid<boolean>;
   entities: Entity[];
   playerId: number;
 }
@@ -21,7 +21,7 @@ export const starterLevelText = `######
 
 We use `PushState` to describe the puzzle at one moment:
 
-- `map` tells us which cells are walkable floor.
+- `map` is a `Grid<boolean>` that tells us which cells are walkable floor.
 - `entities` lists every piece on the board: the player, the boxes, and the goals.
 - `playerId` points to the player in that list, so rules can find the player even after other pieces are added or removed.
 
@@ -60,7 +60,8 @@ Now we need something to read the rows. The parser below walks each line, record
 
 ```ts
 export function parseLevel(text: string): PushState {
-  const state: PushState = { map: [], entities: [], playerId: 0 };
+  const map: boolean[][] = [];
+  const state: PushState = { map, entities: [], playerId: 0 };
 
   text
     .trim()
@@ -74,7 +75,7 @@ export function parseLevel(text: string): PushState {
         row.push(ch !== "#");
         if (ch !== "#") addTile(state, ch, x, y);
       });
-      state.map.push(row);
+      map.push(row);
     });
 
   if (state.playerId === 0) throw new Error("Level needs a player (@ or +)");

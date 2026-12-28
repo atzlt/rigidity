@@ -83,7 +83,7 @@ The stability contract:
 
 ## Typed actions and delta payloads
 
-Action types are a compile-time contract: `Rules<S, A>`, `Session<S, A>`, `Transition<S, A>`, `Presentation<S, A>`, runtime `dispatch(action: A)`, and `InputBindings<A>` all share `A`. `Direction` and geometry helpers remain provided for grid games, but games choose their own action unions (for example `Direction | "interact"`). There is no `action: string` or runtime direction guard in core; `transition.action` is typed `A | undefined`.
+Action types are a compile-time contract: `Rules<S, A>`, `Session<S, A>`, `Transition<S, A>`, `Presentation<S, A>`, runtime `dispatch(action: A)`, and `InputBindings<A>` all share `A`. `Direction` and core helpers remain provided for grid games, but games choose their own action unions (for example `Direction | "interact"`). There is no `action: string` or runtime direction guard in core; `transition.action` is typed `A | undefined`.
 
 Delta payload fields are typed as `unknown`; use guards (`isTransitionDelta`, `isUpdateDelta`, or custom) before reading. Conventional shapes (`transition`, `spawn`, `despawn`, `update`) are documented contracts; custom delta types belong to the game and its registered animator motions. Changing delta order/shape is a presentation-contract change even if state results match, so pin it in tests when animation depends on it.
 

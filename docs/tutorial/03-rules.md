@@ -33,8 +33,6 @@ When the player takes a turn, Rigidity calls `step` with a draft copy of the sta
 
 In this rule we find the player, look one cell ahead in the pressed direction, and reject the move if that cell is not walkable. If it is walkable, we update the player’s position in the draft.
 
-The returned item is a **delta**. It is a short note describing what visibly happened: “the entity with this `id` moved to this new cell.” Why return a note as well as changing state? State tells us where everything is after the turn, but a delta tells the presentation what happened during the turn so it can animate the change. Our rule still knows nothing about Pixi or pixels; it just describes the move.
+The returned item is a **delta**. It is a short note describing what visibly happened: “the entity with this `id` moved to this new cell.” Why return a note as well as changing state? State tells us where everything is after the turn, but a delta tells the presentation what happened during the turn so it can animate the change.
 
 We return `false` from `isSolved` for the time being because we have not defined what winning means yet.
-
-Let’s check our understanding with a tiny experiment. We can add `if (direction === "up") return null;` as the first line of `step`; moving up should then be refused just like moving into a wall. We remove the line afterward.

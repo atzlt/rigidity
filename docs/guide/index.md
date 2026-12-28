@@ -10,7 +10,7 @@ Rigidity is split into three entry points so a game only pulls in what it needs:
 
 | Entry point       | What it provides                                                                                                                                                                              | What it deliberately avoids                                           |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `rigidity/core`   | State types, entity/geometry helpers, `Rules<S, A>`, `Delta`, `Session<S, A>`, `Transition<S, A>`.                                                                                            | DOM, rendering, GSAP, animation.                                      |
+| `rigidity/core`   | State types, entity/core helpers, `Rules<S, A>`, `Delta`, `Session<S, A>`, `Transition<S, A>`.                                                                                                | DOM, rendering, GSAP, animation.                                      |
 | `rigidity/pixi`   | Projection, entity visuals, ordered layers (default board/entity layers + custom layers), default/extensible animator, `GameRuntime`, explicit typed input, `play()`, presentation lifecycle. | Game-specific rules, global themes, placeholder art, asset ownership. |
 | `rigidity/editor` | `mountWorkbench`, a semantic CodeMirror editor shell for level text and embedded gameplay.                                                                                                    | Gameplay logic, screens, menus, injected page styling.                |
 
@@ -26,7 +26,7 @@ The split marks the boundary between **what happened** (state change and deltas)
 ## Chapters
 
 1. [How a game runs a turn](./01-execution-model.md) — lifecycle, stability contract, interruption, flat deltas.
-2. [Rules, state, and entities](./02-rules-and-state.md) — state design, typed actions, entity/geometry helpers, `step`/`isSolved`/deltas.
+2. [Rules, state, and entities](./02-rules-and-state.md) — state design, typed actions, entity/core helpers, `step`/`isSolved`/deltas.
 3. [Levels and text formats](./03-level-formats.md) — parsing text directly into state and `LevelFormat<S>`.
 4. [Sessions, transitions, and history](./04-sessions-and-history.md) — typed dispatch, unbounded history, status, diff-derived undo/reset deltas.
 5. [Deltas in depth](./05-deltas.md) — conventional shapes, custom deltas, ordering, automatic binding tweening.
