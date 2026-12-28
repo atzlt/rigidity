@@ -1,4 +1,6 @@
-# Build a push puzzle
+# Let's build a push puzzle
+
+We are building this small push puzzle:
 
 ```text
 ######

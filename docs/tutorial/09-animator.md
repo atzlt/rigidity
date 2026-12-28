@@ -1,8 +1,10 @@
 # 9. Add a bump animation
 
-Moved entities should briefly pulse so each turn feels responsive. The rules already emit `transition` deltas for movement. Add a second, purely visual delta named `bump`; state stays unchanged.
+We want a quick pulse whenever something moves, so each turn feels finished. Our rules already send a `transition` delta for the slide. Let's add a second delta named `bump` for the pulse.
 
-In `src/rules.ts`, add a bump after the player's move delta:
+A delta is a small message from our rules to the presentation. `transition` says “this piece moved to this cell”; `bump` says “this piece was bumped.” Deltas are plain data and do not change the puzzle state. The presentation decides what each delta looks like.
+
+In `src/rules.ts`, let's add a bump after the player's move delta:
 
 ```ts
 const deltas: Delta[] = [
@@ -11,16 +13,16 @@ const deltas: Delta[] = [
 ];
 ```
 
-For a pushed box, append its bump after its move:
+When we push a box, we append its bump after its move:
 
 ```ts
 deltas.push({ type: "transition", id: box.id, to: { pos: beyond } });
 deltas.push({ type: "bump", id: box.id });
 ```
 
-Deltas are plain data. The bump does not need any state field or rule logic; it only tells presentation “this entity got bumped”.
+The `bump` delta still names the entity by id, so the presentation knows which piece to animate.
 
-Create `src/animator.ts`:
+Let's create `src/animator.ts`:
 
 ```ts
 import type { Direction } from "rigidity/core";
@@ -52,12 +54,16 @@ const bump: Motion<PushState, Direction> = (delta, api) => {
 pushAnimator.register("bump", bump);
 ```
 
-`createDefaultAnimator` already handles `transition`, `spawn`, and `despawn` with the configured timing. `register("bump", bump)` adds one more motion for the `bump` delta type; registering `transition`, `spawn`, or `despawn` would replace those built-ins.
+The default animator already handles `transition` (move), `spawn` (appear), and `despawn` (disappear), using the timing above. With `register("bump", bump)` we teach it what a `bump` delta should look like. If we registered `"transition"`, `"spawn"`, or `"despawn"` instead, we would replace one of its built-in effects.
 
-The motion receives the delta and `api`. `api.entity(id)` finds the moving entity's live `{ host, visual }` handle. `visualContent(handle.visual)` returns the visual's main transform node—for the box, its `root` `Graphics`. `api.timeline.to(...)` adds a GSAP scale-up/scale-back tween to the same paused timeline used for movement. The final `0` starts the bump at time zero, alongside the slide.
+Inside the `bump` function, we use:
 
-In `src/presentation.ts`, import `pushAnimator` and add `animator: pushAnimator` to the presentation object. Moving or pushing now pulses both affected entities.
+- `delta.id` is the entity named by the delta. `api.entity(id)` finds that piece's visual on screen, as `{ host, visual }`. The check `if (typeof delta.id !== "number") return;` protects us against unexpected delta data.
+- `visualContent(handle.visual)` gives us the object to animate: the visual's own drawing.
+- `api.timeline.to(...)` adds a GSAP animation to the same timeline that plays the slide. Scale grows to `1.12` and returns to `1` because of `yoyo` and `repeat`. The last argument, `0`, means this animation starts at the beginning of the turn, at the same time as movement.
 
-`update` calls `root.scale.set(1)`, so each pulse settles at normal size and interrupted animations still end at canonical scale.
+Let's import `pushAnimator` in `src/presentation.ts` and add `animator: pushAnimator` to `pushPresentation`. Moving or pushing now slides the pieces while they pulse.
 
-Try this: change duration to `0.4`, scale to `1.4`, and timeline position from `0` to `"<"` to compare timing. Then remove `root.scale.set(1)` from `createBoxVisual`'s `update` and remove `yoyo`/`repeat`, leaving scale `1.2`. Repeated pushes leave boxes enlarged until finalize can no longer restore them; put the reset line back.
+Our `update` in `createBoxVisual` sets `root.scale.set(1)` every time a turn finishes, so the pulse cannot leave a box permanently enlarged—even if the player interrupts it with undo or reset.
+
+Let's try changing duration to `0.4`, scale to `1.4`, and timeline position from `0` to `"<"`. Then we can remove `root.scale.set(1)` from the box's `update` and remove `yoyo` and `repeat`, leaving scale `1.2`. Repeated pushes leave boxes stuck large because nothing resets their scale. Let's put the reset line back.

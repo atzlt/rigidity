@@ -2,7 +2,7 @@
 
 ## Give boxes a glow tween
 
-Add a numeric `glow` field to boxes (`1` on a goal, `0` otherwise) and recompute it in `step`. In `createBoxVisual`:
+Let's give boxes a numeric `glow` field (`1` on a goal, `0` otherwise) and recompute it in `step`. We also teach the default animator to animate it with a `tween` binding. In `createBoxVisual`, we add:
 
 ```ts
 tween: {
@@ -18,11 +18,11 @@ update(next, nextState) {
 },
 ```
 
-Any delta naming the box animates the alpha change automatically.
+When a delta names the box, Rigidity automatically tweens the alpha between the old and new values.
 
 ## Change the projection
 
-Import `fixedProjection`, `translateProjection`, `scaleProjection`, or `reflectProjection` from `rigidity/pixi` and set `presentation.projection`. Visuals with `layout` rebuild their pixel geometry automatically.
+We can import `fixedProjection`, `translateProjection`, `scaleProjection`, or `reflectProjection` from `rigidity/pixi` and set `presentation.projection`. Our custom visual already redraws in `layout`, so it adapts automatically.
 
 ```ts
 projection: reflectProjection(fixedProjection({ cellSize: 48 }), "x"),
@@ -30,7 +30,7 @@ projection: reflectProjection(fixedProjection({ cellSize: 48 }), "x"),
 
 ## Split entity layers
 
-Add a custom layer between two `entityLayer` entries:
+We can place a custom layer between two `entityLayer` entries:
 
 ```ts
 import { boardLayer, entityLayer } from "rigidity/pixi";
@@ -43,11 +43,11 @@ layers: [
 ],
 ```
 
-Each entity must match at most one entity layer. A second match throws on mount.
+Each entity may match at most one entity layer. If two layers match the same entity, Rigidity throws an error when mounting.
 
 ## Add an entrance animation
 
-Use `Presentation.lifecycle`:
+We can use `Presentation.lifecycle`:
 
 ```ts
 import { gsap } from "gsap";
@@ -64,13 +64,13 @@ lifecycle: {
 },
 ```
 
-`solved` and `leave` callbacks follow the same pattern. In workbench runs they reuse the same game presentation automatically.
+The `solved` and `leave` callbacks follow the same pattern. Both the game and the workbench reuse our presentation automatically.
 
 ## Add a level picker
 
-Keep several `starterLevelText` strings. Call `play(game, parseLevel(text), options)` for the chosen level, or `await handle.destroy()` before mounting another. Each session keeps its own unbounded history.
+We can keep several `starterLevelText` strings and call `play(game, parseLevel(text), options)` for the chosen level, or `await handle.destroy()` before mounting another. Each running level keeps its own undo history.
 
-## References
+## Further reading
 
 - [Guide: projection and layers](../guide/06-presentation-and-theme.md)
 - [Guide: entity visuals and bindings](../guide/07-entity-views.md)

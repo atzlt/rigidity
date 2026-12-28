@@ -1,6 +1,6 @@
 # 2. Turn a map into state
 
-The first step would be to parse a textual presentation of a level into a structural state that programs can operate on. Create `src/level.ts`:
+Our first step is to parse a textual level into a structural state that our program can operate on. Let's create `src/level.ts`:
 
 ```ts
 import { Point } from "pixi.js";
@@ -18,18 +18,24 @@ export const starterLevelText = `######
 `;
 ```
 
-State is the board in a form code can inspect and change. `map` records which cells are walkable, `entities` lists what is sitting on the board, and `playerId` points at the player entity. Positions are cell coordinates such as `new Point(2, 1)`, not pixels: the same state can later be drawn at any size.
+We use `PushState` to describe the whole puzzle at one moment:
 
-The map text uses simple symbols:
+- `map` tells us which cells can be walked on.
+- `entities` lists every piece on the board: the player, boxes, and goals.
+- `playerId` points to the player in that list, so our rules can find the player even after other pieces are added or removed.
+
+A `Point` such as `new Point(2, 1)` is a board position: column 2, row 1, not a pixel position. Because we keep positions in board cells, we can later draw the same puzzle small, large, or anywhere on screen.
+
+Each entity has a `type` (like `"box"`), a `pos`, and an `id`. Rigidity assigns the id when we add the entity. That id lets a rule say “the box with id 4 moved”, and it lets the drawing of that same box move with it, even when Rigidity copies entity objects during a turn.
+
+Our map uses simple symbols:
 
 - `#` wall, `.` floor
 - `@` player, `+` player on a goal
 - `$` box, `*` box on a goal
 - `G` goal
 
-A tile can represent two things at once. `*` is a box standing on a goal, so that one character adds both a box entity and a goal entity. `addEntity` gives each entity a unique id. Those ids are how the rest of the game talks about the same thing: a rule emits “entity 3 moved to (3, 1)”, and the presentation knows which drawing to move.
-
-Add a helper for one tile:
+Some characters describe two things on one cell. `*` means a box is already standing on a goal, so that cell needs both a box and a goal. `+` similarly means the player is standing on a goal. Let's keep the job of creating entities for one character in one helper:
 
 ```ts
 function addTile(state: PushState, ch: string, x: number, y: number): void {
@@ -47,9 +53,9 @@ function addTile(state: PushState, ch: string, x: number, y: number): void {
 }
 ```
 
-`addTile` creates the entities a character implies. A `+` still creates a goal and a player, and a `*` creates both a box and a goal.
+We use `addEntity` to append one piece and return it with a new id, and `addTile` calls it for each thing the character represents.
 
-The parser scans the text row by row:
+We turn the text rows into the `map` and call `addTile` for every non-wall tile:
 
 ```ts
 export function parseLevel(text: string): PushState {
@@ -75,6 +81,6 @@ export function parseLevel(text: string): PushState {
 }
 ```
 
-Walls become `false` in `map`, walkable cells become `true`, and walkable tiles also create their entities. Invalid text fails immediately with a useful message.
+We turn each row into a `map` row (`false` for walls, `true` for anywhere we can stand). We keep the coordinates so an unknown character reports exactly where the typo is, and we reject a level with no player.
 
-Try this: change one `G` in `starterLevelText` to `*`, then trace `addTile`. That single character now creates a goal and a box on the same cell.
+Let's try changing one `G` in `starterLevelText` to `*`. In our finished game, that single cell will contain both a goal and a box.

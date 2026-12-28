@@ -1,10 +1,6 @@
 # 7. Give a box a real visual
 
-A tinted square works as a placeholder, but boxes should look like boxes—and change color when standing on a goal. For custom drawing, create an `EntityVisual` factory.
-
-Rigidity gives each entity a runtime-owned host `Container` positioned in screen pixels, ordered by row, and faded on spawn/despawn. Your visual draws inside `root`. Keeping them separate means the runtime can slide or fade the host without overwriting your own scale, alpha, or children.
-
-Create `src/box-visual.ts`:
+Our colored squares show that the puzzle works, but we can draw real boxes and make them react when they stand on a goal. Rigidity lets an entity type use custom Pixi drawing instead of a canned square. Let's create `src/box-visual.ts`:
 
 ```ts
 import { Graphics } from "pixi.js";
@@ -54,24 +50,27 @@ export function createBoxVisual(
 }
 ```
 
-- `ctx.projection.cellRect(0, 0)` gives the cell's current pixel width and height. The projection is the only cell-to-pixel map, so visuals never hard-code a cell size.
-- `draw` checks state to choose orange or green. When a box moves onto a goal, `update` receives the new state and redraws it green.
-- `layout` calls `draw` after the viewport changes the projection.
-- `root.scale.set(1)` restores the canonical scale after animation; a custom motion can temporarily scale `root`, and finalize calls `update` to put it back.
-- `order` breaks same-row overlap ties, matching the sprite's old `order`.
+Rigidity calls `createBoxVisual` once, when the first box appears. In it, we build the drawing and return an object that tells Rigidity how to manage it:
 
-In `src/presentation.ts`, import the factory:
+- `root` is the drawing itself, a Pixi `Graphics` here. Rigidity places it at the box's cell on screen and removes it when the box disappears.
+- `draw` clears the old shape and paints the box centered inside the cell: orange normally, green when `state` has a goal at the box's position.
+- `update(entity, state)` is called whenever the box or board state changes. We store the latest values and redraw, so a pushed box turns green as soon as it lands on a goal.
+- `layout()` is called when the window size changes how big a cell is on screen. Redrawing here keeps the box sharp and correctly sized.
+- `ctx.projection.cellRect(x, y)` gives us the pixel rectangle of a board cell. `cellRect(0, 0)` tells us one cell's current width and height, so our drawing never hard-codes a pixel size.
+- `order` plays the same role as the sprite's `order`: boxes draw above goals when they share a cell.
+
+Let's open `src/presentation.ts` and import the factory:
 
 ```ts
 import { createBoxVisual } from "./box-visual";
 ```
 
-Replace the `box` sprite spec with:
+Then we replace the `box` sprite definition with:
 
 ```ts
 box: { create: createBoxVisual },
 ```
 
-Push a box onto a goal and it turns green; push it off and it turns orange. Undo and reset return to the same state-derived color.
+When we move a box onto a goal it turns green; when we move it off it turns orange again. Undo and reset also restore the right color because the visual is always redrawn from the current state.
 
-Try this: give the goal a custom visual too. Create a `Graphics` circle with `.stroke(...)`, size it from `ctx.projection.cellRect(0, 0)`, and keep `order: 0`.
+Let's make a custom goal visual the same way: a `Graphics` circle stroked in yellow, sized from `ctx.projection.cellRect(0, 0)`, with `order: 0`.

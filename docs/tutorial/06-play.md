@@ -1,8 +1,10 @@
 # 6. Put the board on screen
 
-## Describe how entities look
+Our puzzle now has rules, but we cannot see it yet. Let's give Rigidity a **presentation**: the part that decides how the game looks and which keys control it.
 
-Create `src/presentation.ts` with visuals for the three entity types:
+## Describe how pieces look
+
+Let's create `src/presentation.ts` with a visual for each entity type:
 
 ```ts
 import { Texture } from "pixi.js";
@@ -35,13 +37,18 @@ export const pushPresentation: Presentation<PushState, Direction> = {
 };
 ```
 
-Each key in `entityVisuals` matches an entity `type` from state, and tells the renderer what that entity looks like. `Texture.WHITE` is a reusable white square; `tint` colors it, `size` is a fraction of the cell, and `alpha` makes goals subtler. `order` settles overlaps in the same row: goals draw behind boxes, and boxes behind the player, so a player standing on a goal stays visible.
+`entityVisuals` connects logical entity types to drawings. A `"box"` entity gets the box visual, a `"player"` gets the player visual, and so on. For now we use tinted white squares, which are enough to see the game:
 
-An entity type without an entry draws nothing. The framework does not invent placeholder art.
+- `size` tells us how much of a cell the square fills. Smaller goals leave room for pieces standing on them.
+- `tint` is the color.
+- `alpha` makes goals slightly transparent.
+- `order` decides what draws on top when two pieces share a cell. Goals are behind boxes, and boxes are behind the player.
 
-## Connect keys to actions
+If an entity type is missing from `entityVisuals`, nothing is drawn for it. Rigidity does not invent placeholder art.
 
-Add `input` to the same presentation object:
+## Connect keys to moves
+
+Rigidity does not guess keyboard bindings. Let's add an `input` section to the same object:
 
 ```ts
   input: {
@@ -65,11 +72,11 @@ Add `input` to the same presentation object:
   },
 ```
 
-Every key maps to a `Direction` action, checked by TypeScript. Undo, reset, and quit are optional key lists. There are no implicit bindings; a key only works if it appears here or in these lists.
+Each key in `actions` is paired with one of our `Direction` values. Pressing that key asks the rules to try that direction. The `undo`, `reset`, and `quit` lists bind keys to those built-in controls. Any key we do not list does nothing.
 
-## Mount the game
+## Start the game
 
-Replace `src/main.ts`:
+Let's replace `src/main.ts`:
 
 ```ts
 import type { Direction } from "rigidity/core";
@@ -93,10 +100,15 @@ void play(game, parseLevel(starterLevelText), {
 });
 ```
 
-`game` joins the logical rules with the visual presentation. `play` does the plumbing: it creates a Pixi `Application`, a session for the initial state, and a runtime that reconciles visuals, input, and animation. The host supplies the page elements and canvas background.
+A **game** is just rules plus presentation. `play` starts it:
 
-Nothing in the presentation specified cell size, floor drawing, or movement animation. Defaults handle those: projection fits the map into the viewport, layers draw a board then an entity layer, and the default animator slides moved hosts between cells.
+- It creates the visible canvas and places it inside `#app`.
+- It turns our level text into the starting state and starts playing that level.
+- It shows entities using `entityVisuals`, listens for keys using `input`, and runs turns through `pushRules`.
+- It keeps the canvas sized to `#app` and uses `0x0b1220` as the background color.
 
-Run the page and press arrows or WASD. `z` undoes, `r` resets, `q` quits. Moves wait while a transition runs; undo, reset, and quit still work and interrupt the animation.
+We have not said how many pixels a cell is, how the floor should look, or how pieces should slide. Rigidity fills those in with defaults: it fits the board into the available space, draws a simple floor and grid, and animates deltas. We can replace those defaults later.
 
-Try this: push the player onto a goal, then change `player`'s `order` to `-1`. The goal should now cover the player because it draws later in the row. Restore `order: 2`.
+Let's run the page. Arrows or WASD move, `z` undoes, `r` resets, and `q` quits. While a piece is sliding, Rigidity will not start another move, so turns cannot overlap. Undo, reset, and quit still work during a slide and take over immediately.
+
+Let's push the player onto a goal, then change the player's `order` from `2` to `-1`. The goal now draws over the player instead of under them. Let's put it back to `2`.

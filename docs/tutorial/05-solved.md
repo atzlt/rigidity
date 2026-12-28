@@ -1,6 +1,6 @@
 # 5. Win when every box reaches a goal
 
-The puzzle is finished when every box sits on a goal. Add `samePos` to the `rigidity/core` imports in `src/rules.ts` and replace `isSolved`:
+We finish a level when every box stands on a goal. Let's add `samePos` to the `rigidity/core` imports in `src/rules.ts` and replace `isSolved`:
 
 ```ts
   isSolved(state) {
@@ -13,10 +13,10 @@ The puzzle is finished when every box sits on a goal. Add `samePos` to the `rigi
   },
 ```
 
-`boxes.every(...)` asks whether every box has at least one goal in the same cell. The guard prevents an empty level from counting as solved by accident.
+`isSolved` looks only at the state and answers one yes/no question. First we make sure the level has at least one box and one goal; otherwise an empty board would look solved. Then we check that every box shares a cell with some goal.
 
-The session checks `isSolved` after every accepted action, undo, and reset. Once true, new move actions are rejected.
+Rigidity asks this question after every accepted move and after undo or reset. When our answer is yes, the level is solved and Rigidity refuses further moves.
 
-Undo and reset are already available without rule code. Every accepted action saves a snapshot before changing state. `undo()` restores the previous snapshot; because it knows the before and after states, it can derive movement and property deltas to animate the change backwards. `reset()` returns to the initial snapshot and records that reset in history too.
+Rigidity gives us undo and reset without any rule code. After each accepted move, it keeps the previous state. `undo()` brings that state back and animates the change backwards; `reset()` returns to the starting state, and we can even undo that reset. Rigidity does this by comparing the old and new states.
 
-Try solving the starter level with `right`, `left`, `down`, `right`.
+Let's solve the starter level with `right`, `left`, `down`, `right`.

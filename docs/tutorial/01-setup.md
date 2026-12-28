@@ -1,8 +1,8 @@
 # 1. Create a Vite project
 
-A Rigidity game is a browser app with three layers: your page, the canvas that draws the board, and the game logic that decides turns. Rigidity is responsible of connecting the three layers.
+We are building a browser app with three layers: our page, the canvas that draws the board, and the game logic that decides turns. Rigidity connects the three layers.
 
-Create a `push-puzzle` folder with this `package.json`:
+Let's create a `push-puzzle` folder with this `package.json`:
 
 ```json
 {
@@ -26,16 +26,16 @@ Create a `push-puzzle` folder with this `package.json`:
 }
 ```
 
-`pixi.js` is for rendering, and `gsap` for tweening and animations. `vite` and `typescript` are required development tools.
+We use `pixi.js` for rendering and `gsap` for tweening and animation; `vite` and `typescript` are our development tools.
 
-Install:
+Let's install the dependencies:
 
 ```bash
 cd push-puzzle
 npm install
 ```
 
-TypeScript checks the project and lets imports use package names such as `rigidity/core`. Add `tsconfig.json`:
+We use TypeScript to check our code, and we want imports such as `rigidity/core` to work by package name. Let's add `tsconfig.json`:
 
 ```json
 {
@@ -53,7 +53,7 @@ TypeScript checks the project and lets imports use package names such as `rigidi
 }
 ```
 
-Create `index.html` to hold the canvas and a status line. `#app` fills the window so the Pixi canvas has a size to mount into; `#status` stays outside the canvas for HUD text:
+Let's create `index.html` to hold the canvas and a status line. We give `#app` the full window size so the Pixi canvas has room to draw; `#status` sits outside the canvas for our HUD text:
 
 ```html
 <!doctype html>
@@ -92,16 +92,16 @@ Create `index.html` to hold the canvas and a status line. `#app` fills the windo
 </html>
 ```
 
-Create `src/main.ts` as our entry point:
+Let's create `src/main.ts` as our entry point:
 
 ```ts
 document.getElementById("status")!.textContent = "Push puzzle is loading…";
 ```
 
-The first version only writes to `#status` so a successful load is visible. Run:
+For now it only writes to `#status` so we can see that the page loaded. Let's start the dev server:
 
 ```bash
 npm run dev
 ```
 
-The page should now show `Push puzzle is loading…` on a dark background.
+We should now see `Push puzzle is loading…` on a dark background.

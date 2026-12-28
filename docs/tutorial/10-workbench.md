@@ -1,6 +1,6 @@
 # 10. Edit levels in the browser
 
-Open the level text in an editor and run the parsed result without rebuilding. First move the shared game into `src/game.ts`:
+We can edit level text in the browser and run the result without rebuilding. First, let's move the shared game into `src/game.ts`:
 
 ```ts
 import type { Direction } from "rigidity/core";
@@ -14,9 +14,9 @@ export const game: Game<PushState, Direction> = {
 };
 ```
 
-Both `play` and `mountWorkbench` use this one object, so rules, presentation, input, animator, and lifecycle stay identical in both modes.
+Both `play` and `mountWorkbench` use this one object, so our rules, presentation, input, animator, and lifecycle stay identical in both modes.
 
-Expose the parser as a format object in `src/level.ts`:
+Let's expose the parser as a format object in `src/level.ts`:
 
 ```ts
 export const pushFormat = {
@@ -24,9 +24,9 @@ export const pushFormat = {
 };
 ```
 
-`LevelFormat` only needs a `parse(text) -> state` function here. The workbench calls it before mounting gameplay; parse errors stay in the editor status bar.
+The workbench needs a `parse` function that turns text into state. It calls ours before starting the game; parse errors appear in the editor status bar.
 
-In `src/main.ts`, import `game` from `./game` and `pushFormat` from `./level`, remove the local `game` constant, and replace the final `play` call with:
+In `src/main.ts`, let's import `game` from `./game` and `pushFormat` from `./level`, remove the local `game` constant, and replace the final `play` call with:
 
 ```ts
 async function boot(): Promise<void> {
@@ -52,9 +52,9 @@ async function boot(): Promise<void> {
 void boot();
 ```
 
-The dynamic `import("rigidity/editor")` keeps CodeMirror out of the initial game bundle. `storageKey` saves drafts in `localStorage`; omit it to disable saving.
+We use a dynamic `import("rigidity/editor")` so CodeMirror is loaded only when someone opens the editor, keeping it out of the initial game bundle. `storageKey` saves drafts in `localStorage`; if we omit it, drafts are not saved.
 
-The workbench injects no styles and creates no title. It emits these semantic class names for the host stylesheet:
+The workbench brings no styles and no title. Instead, it gives us these class names to style from our page stylesheet:
 
 ```text
 .rigidity-workbench
@@ -68,7 +68,7 @@ The workbench injects no styles and creates no title. It emits these semantic cl
 .rigidity-workbench__back
 ```
 
-Add minimal layout styles to `<style>` in `index.html`:
+Let's add minimal layout styles to `<style>` in `index.html`:
 
 ```css
 .rigidity-workbench {
@@ -117,6 +117,6 @@ Add minimal layout styles to `<style>` in `index.html`:
 }
 ```
 
-Open `http://localhost:5173/?editor`. `Ctrl-/` or **Play** runs the parsed level in the play host. `q` or **Back to editor** returns to the editor with the draft intact.
+Let's open `http://localhost:5173/?editor`. `Ctrl-/` or **Play** runs the parsed level in the game area. `q` or **Back to editor** returns to the editor with our draft intact.
 
-Replace a tile with `X` and press **Play**: the status bar reports the line, column, and unknown character. Add a second `@` and press **Play**: the status bar reports `Level has two players`. Reload to confirm `localStorage` restored your draft.
+Let's replace a tile with `X` and press **Play**: the status bar reports the line, column, and unknown character. We can add a second `@` and press **Play** to see `Level has two players`. Reloading the page should restore our draft from `localStorage`.
