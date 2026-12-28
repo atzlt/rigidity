@@ -18,5 +18,3 @@ We can read the last line as a sentence: every box has some goal in the same cel
 Rigidity asks `isSolved` after every accepted action and after undo or reset. Once the answer is true, further move actions are refused, because the level is finished.
 
 At this point we might wonder where our undo and reset code is. It turns out we do not need to write any! Rigidity already remembers the state after each accepted turn. When we ask for `undo`, it returns to the previous state; because it has both the old and new state, it can work out the movement and property changes and animate the game backwards. `reset` returns to the starting state in the same way, and even the reset itself can be undone. Our rules only had to describe single legal moves and completion; history comes for free from keeping states around.
-
-Let’s check the whole rule set together: solve the starter level with the moves `right`, `left`, `down`, `right`. The first move pushes the top box onto its goal, and the last move pushes the bottom box onto the other goal.

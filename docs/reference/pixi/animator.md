@@ -31,6 +31,7 @@ export interface AnimatorContext<S extends GameState, A> {
   readonly projection: Projection;
   readonly shared: Map<unknown, unknown>;
   entity(id: number): EntityHandle<S, A> | undefined;
+  texture(ref: TextureRef): Texture;
 }
 ```
 
@@ -39,6 +40,7 @@ export interface AnimatorContext<S extends GameState, A> {
 - `projection` — Current logical-to-screen projection.
 - `shared` — Per-runtime scratch space shared with visuals and layers.
 - `entity` — Live entity handle keyed by entity id, including pending removals.
+- `texture` — Resolves an asset alias, URL, or texture instance to a Pixi texture.
 
 ### AnimatorTiming
 
@@ -86,6 +88,7 @@ export interface MotionContext<S extends GameState, A> {
   readonly transition: Transition<S, A>;
   readonly projection: Projection;
   readonly timing: AnimatorTiming;
+  texture(ref: TextureRef): Texture;
   entity(id: number): EntityHandle<S, A> | undefined;
   beforeEntity(id: number): Entity | undefined;
   afterEntity(id: number): Entity | undefined;
@@ -102,6 +105,7 @@ export interface MotionContext<S extends GameState, A> {
 **Member details**
 
 - `timeline` — Shared GSAP timeline owned by the default animator.
+- `texture` — Resolves an asset alias, URL, or texture instance to a Pixi texture.
 - `entity` — Live entity handle, including entities pending removal.
 - `beforeEntity` — Entity snapshot before the transition.
 - `afterEntity` — Entity snapshot after the transition.

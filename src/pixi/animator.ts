@@ -1,7 +1,7 @@
 import { gsap } from "gsap";
 import { PixiPlugin } from "gsap/PixiPlugin";
 import * as PIXI from "pixi.js";
-import type { Point } from "pixi.js";
+import type { Point, Texture } from "pixi.js";
 import {
   isTransitionDelta,
   type Delta,
@@ -10,7 +10,7 @@ import {
   type Transition,
 } from "../core";
 import type { Projection } from "./projection";
-import type { EntityHandle, VisualPropertyBinding } from "./visual";
+import type { EntityHandle, TextureRef, VisualPropertyBinding } from "./visual";
 
 PixiPlugin.registerPIXI(PIXI);
 gsap.registerPlugin(PixiPlugin);
@@ -43,6 +43,8 @@ export interface AnimatorContext<S extends GameState, A> {
   readonly shared: Map<unknown, unknown>;
   /** Live entity handle keyed by entity id, including pending removals. */
   entity(id: number): EntityHandle<S, A> | undefined;
+  /** Resolves an asset alias, URL, or texture instance to a Pixi texture. */
+  texture(ref: TextureRef): Texture;
 }
 
 /** Plays transitions for the runtime. */
@@ -65,6 +67,8 @@ export interface MotionContext<S extends GameState, A> {
   readonly transition: Transition<S, A>;
   readonly projection: Projection;
   readonly timing: AnimatorTiming;
+  /** Resolves an asset alias, URL, or texture instance to a Pixi texture. */
+  texture(ref: TextureRef): Texture;
   /** Live entity handle, including entities pending removal. */
   entity(id: number): EntityHandle<S, A> | undefined;
   /** Entity snapshot before the transition. */
@@ -222,6 +226,7 @@ function createDefaultAnimatorInstance<S extends GameState, A>(
           transition,
           projection: ctx.projection,
           timing,
+          texture: (ref) => ctx.texture(ref),
           entity: (id) => ctx.entity(id),
           beforeEntity: (id) => beforeById.get(id),
           afterEntity: (id) => afterById.get(id),
@@ -261,6 +266,7 @@ function createDefaultAnimatorInstance<S extends GameState, A>(
         }
 
         if (timeline.duration() === 0) {
+          timeline.progress(1);
           timeline.kill();
           active = null;
           finish();

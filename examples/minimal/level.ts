@@ -1,6 +1,11 @@
 import { Point } from "pixi.js";
 import { addEntity, type Entity, type GameState, type Grid } from "../../src/core";
 
+export interface BoxEntity extends Entity {
+  type: "box";
+  glow: number;
+}
+
 export interface PushState extends GameState {
   map: Grid<boolean>;
   entities: Entity[];
@@ -18,7 +23,7 @@ function addTile(state: PushState, ch: string, x: number, y: number): void {
     addEntity(state, { type: "goal", pos: new Point(x, y) });
   }
   if ("$*".includes(ch)) {
-    addEntity(state, { type: "box", pos: new Point(x, y) });
+    addEntity(state, { type: "box", pos: new Point(x, y), glow: ch === "*" ? 1 : 0 });
   }
   if ("@+".includes(ch)) {
     if (state.playerId !== 0) throw new Error("Level has two players");

@@ -2,26 +2,6 @@
 
 Our game works, and we have seen how the pieces fit together. Here are a few directions we can explore to make it our own.
 
-## Give boxes a glow tween
-
-A box changes color when it reaches a goal, but it snaps instantly. We can make that change smooth by linking a numeric state field to a visual property. Let’s add a `glow` number to boxes (`1` on a goal, `0` otherwise) and recompute it in `step`. Then, in `createBoxVisual`, we declare a `tween` binding:
-
-```ts
-tween: {
-  glow: {
-    target: root,
-    property: "alpha",
-    map: (value) => 0.75 + 0.25 * value,
-  },
-},
-update(next, nextState) {
-  // ... save entity/state and draw as before
-  root.alpha = 0.75 + 0.25 * (next as Entity & { glow: number }).glow;
-},
-```
-
-A `tween` binding says: when the default animator sees this entity named by a delta and its `glow` field changed, animate `root.alpha` from the old mapped value to the new mapped value. We do not need a new delta or a custom motion—the existing move and bump deltas name the box already.
-
 ## Change the projection
 
 By default, Rigidity fits the grid into the available board area. Maybe we want fixed-size cells, or a mirrored board. The `projection` decides where each logical board cell appears in pixels:

@@ -107,7 +107,7 @@ Positions are always computed through the projection. There is no cell-size arit
 - `spawn`: sets `handle.host.alpha = 0` and tweens it to `1` at timeline position `0` using `timing.spawn` and `timing.ease`.
 - `despawn`: tweens `handle.host.alpha` to `0` at timeline position `0` using `timing.remove` and `"power1.in"`.
 
-These fade the **runtime host**, not the visual's own alpha. A visual can manage its own alpha/scale without interference. Finalize resets surviving host alpha to `1`; removed hosts are destroyed after the fade.
+These fade the **runtime host**, not the visual's own alpha. A visual can manage its own alpha/scale without interference. Spawn fades end at host alpha `1`; removed hosts are destroyed during cleanup after the timeline settles.
 
 ### Unknown deltas
 
@@ -130,7 +130,7 @@ Details:
 - The mapped start value is written before adding the tween, so paused timeline construction leaves the target at its before visual state.
 - Explicit `transition.to` keys claim their property before the automatic pass. A property declared both as `to.glow` and as a binding is tweened once, using the explicit value.
 
-A visual must also derive the same bound visual property in `update` so mount and finalize show canonical state. There is no `preserveAlpha` flag: bindings target whatever display object the visual owns (for example `visual.root`), while runtime host fades are separate.
+A visual must initialize its bound visual property in the factory from the initial entity/state so mount shows the right value; after that, the animator owns the property through its tween binding. There is no `preserveAlpha` flag: bindings target whatever display object the visual owns (for example `visual.root`), while runtime host fades are separate.
 
 ## Timeline positions and timing
 
@@ -152,18 +152,18 @@ Timing comes from animator options, never from a presentation theme:
 - `cancel()` kills the active GSAP timeline and resolves the pending `play` promise.
 - The runtime calls `cancel()` when undo/reset supersedes a busy transition, when quit/unmount begins, and on teardown.
 - The runtime generation check decides whether a superseded transition may finalize or run hooks. Animator cancellation just ensures the awaited promise wakes up.
-- If `animator.play` rejects, the runtime catches it, logs `rigidity: animator failed`, and still finalizes when the generation matches. Non-GSAP work started in a custom motion is not cancellable by the default animator; use a custom animator for that.
+- If `animator.play` rejects, the runtime catches it, logs `rigidity: animator failed`, and continues cleanup when the generation matches. Non-GSAP work started in a custom motion is not cancellable by the default animator; use a custom animator for that.
+- When a timeline has zero duration, the default animator advances it to its end before completing so target values (for example zero-duration moves or tint changes) are applied.
 
-## Finalize handoff
+## Cleanup and end-state ownership
 
-Finalize does not play the timeline. It:
+Cleanup after animation does not call `visual.update` and does not snap surviving hosts. It:
 
 1. destroys removed hosts/visuals;
-2. moves every surviving host to its after-state projected cell and resets host alpha to `1`;
-3. calls `visual.update(entity, after, undefined)`;
-4. re-sorts entity hosts and updates custom layers with `(after, undefined)`.
+2. re-sorts entity hosts;
+3. updates custom layers with `(after, undefined)`.
 
-A tween should end at the same visual values `update` derives. Runtime-owned host position/alpha are restored automatically; visual-owned properties are restored by `update`. A custom motion that changes a visual's own child transform must use a property that `update` also restores, or reset it explicitly.
+The animator owns visual end state. Built-in tweens end at their declared targets; a custom motion that changes a visual-owned property or host must leave that property where the next turn expects it. If a visual needs a complete appearance replacement that cannot be expressed as a tween, call its optional `visual.update(...)` from that custom motion.
 
 ## When the default animator is enough
 
@@ -179,17 +179,17 @@ Replace with a custom animator when you need non-GSAP async work, full schedulin
 
 ## Common pitfalls
 
-- **Expecting a property to animate without a binding or explicit target.** Only properties named by a visual `tween` binding animate; everything else snaps at finalize.
+- **Expecting a property to change without a delta, binding, or motion.** The runtime never calls `visual.update` after mount, so only declared tween bindings and registered motions change visuals during turns.
 - **Replacing a built-in motion without preserving its work.** Registering `"transition"`, `"spawn"`, or `"despawn"` replaces that motion for the default animator.
 - **Adding a manual tween and an automatic binding for the same property.** Exclude one side or expect two concurrent tweens.
 - **Relying on unresolved play promises.** The default animator resolves on completion and cancellation; custom movers must do the same.
-- **Forgetting `update` restoration.** If a custom motion animates a visual-owned property, `update` must restore the canonical value.
+- **Leaving a visual changed after a motion.** The runtime does not run a final `update` pass; a custom motion must restore transient transforms or end at the desired value.
 
 ## Summary
 
 - `createDefaultAnimator` returns a callable factory with timing options and a motion registry.
 - Built-in motions move hosts through the projection, tween declared bindings, and fade hosts for spawn/despawn.
 - `animator.register(type, motion)` adds or replaces motion behavior; motions share the default timeline and cancellation.
-- Finalize snaps hosts and visuals through the projection and `update`.
+- Mount calls `layout`; movements, fades, tint changes, and other turn visuals are owned by the animator through deltas, tween bindings, and registered motions.
 
 Next, [chapter 10](./10-custom-animation.md) covers registered motions and custom animators in depth.

@@ -32,7 +32,7 @@ Live visual for one entity, mounted inside a runtime-owned entity host.
 export interface EntityVisual<S extends GameState, A> {
   readonly root: Container;
   readonly content?: Container;
-  update(entity: Entity, state: S, transition?: Transition<S, A>): void;
+  update?(entity: Entity, state: S, transition?: Transition<S, A>): void;
   layout?(projection: Projection): void;
   order?(entity: Entity, state: S): number;
   tween?: Record<string, VisualPropertyBinding>;
@@ -44,7 +44,7 @@ export interface EntityVisual<S extends GameState, A> {
 
 - `root` — Visual-owned Pixi subtree. Runtime mounts it under the entity host.
 - `content` — Optional primary transform node used for presentation animations (for example scaling or moving a sprite). Defaults to `root`.
-- `update` — Applies entity and state data to the visual.
+- `update` — Optional manual appearance update. The runtime does not call this automatically: visuals are laid out on mount and projection changes, while deltas, tween bindings, and animator motions own runtime changes. Useful when a custom motion needs to replace a visual's appearance wholesale.
 - `layout` — Called when the projection changes and pixel geometry must be rebuilt.
 - `order` — Optional overlap tie-breaker within the owning entity layer.
 - `tween` — Entity properties this visual can animate, keyed by state property name. The default animator tweens declared bindings when a delta names the entity.

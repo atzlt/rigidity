@@ -37,8 +37,13 @@ export interface EntityVisual<S extends GameState, A> {
    * example scaling or moving a sprite). Defaults to `root`.
    */
   readonly content?: Container;
-  /** Applies entity and state data to the visual. */
-  update(entity: Entity, state: S, transition?: Transition<S, A>): void;
+  /**
+   * Optional manual appearance update. The runtime does not call this
+   * automatically: visuals are laid out on mount and projection changes, while
+   * deltas, tween bindings, and animator motions own runtime changes. Useful
+   * when a custom motion needs to replace a visual's appearance wholesale.
+   */
+  update?(entity: Entity, state: S, transition?: Transition<S, A>): void;
   /** Called when the projection changes and pixel geometry must be rebuilt. */
   layout?(projection: Projection): void;
   /** Optional overlap tie-breaker within the owning entity layer. */
@@ -143,8 +148,23 @@ function createSpriteVisual<S extends GameState, A>(
   let entity = initialEntity;
   let state = ctx.state;
 
-  const apply = () => {
-    const rect = ctx.projection.cellRect(entity.pos.x, entity.pos.y);
+  const applyGeometry = () => {
+    const rect = ctx.projection.cellRect(0, 0);
+    const size = resolveValue(spec.size, entity, state, 1);
+    const anchor = resolveValue(spec.anchor, entity, state, [0.5, 0.5] as const);
+    const offset = resolveValue(spec.offset, entity, state, [0, 0] as const);
+    const sourceWidth = sprite.texture.width || 1;
+    const scale = (size * rect.width) / sourceWidth;
+
+    sprite.anchor.set(anchor[0], anchor[1]);
+    sprite.scale.set(scale);
+    sprite.position.set(
+      (anchor[0] + offset[0]) * rect.width,
+      (anchor[1] + offset[1]) * rect.height,
+    );
+  };
+
+  const applyAppearance = () => {
     const textureRef = resolveValue(spec.texture, entity, state, undefined);
     const texture = textureRef === undefined ? undefined : ctx.texture(textureRef);
     if (!texture) {
@@ -156,22 +176,9 @@ function createSpriteVisual<S extends GameState, A>(
     sprite.visible = resolveValue(spec.visible, entity, state, true);
     sprite.alpha = resolveValue(spec.alpha, entity, state, 1);
     sprite.tint = resolveValue(spec.tint, entity, state, 0xffffff);
-
-    const size = resolveValue(spec.size, entity, state, 1);
-    const anchor = resolveValue(spec.anchor, entity, state, [0.5, 0.5] as const);
-    const offset = resolveValue(spec.offset, entity, state, [0, 0] as const);
-    const sourceWidth = texture.width || 1;
-    const scale = (size * rect.width) / sourceWidth;
-
-    sprite.anchor.set(anchor[0], anchor[1]);
-    sprite.scale.set(scale);
-    sprite.position.set(
-      (anchor[0] + offset[0]) * rect.width,
-      (anchor[1] + offset[1]) * rect.height,
-    );
   };
 
-  apply();
+  applyAppearance();
 
   return {
     root,
@@ -179,10 +186,11 @@ function createSpriteVisual<S extends GameState, A>(
     update(nextEntity, nextState) {
       entity = nextEntity;
       state = nextState;
-      apply();
+      applyAppearance();
+      applyGeometry();
     },
     layout() {
-      apply();
+      applyGeometry();
     },
     order(current, currentState) {
       return resolveValue(spec.order, current, currentState, 0);

@@ -13,7 +13,7 @@ import {
   type Delta,
   type Direction,
 } from "rigidity/core";
-import type { PushState } from "./level";
+import type { BoxEntity, PushState } from "./level";
 
 export const pushRules = defineRules<PushState, Direction>({
   step(draft, direction) {
@@ -23,8 +23,9 @@ export const pushRules = defineRules<PushState, Direction>({
     const target = stepPos(player.pos, direction);
     if (!isWalkable(draft.map, target)) return null;
 
-    const boxes = entitiesOfType(draft, "box");
+    const boxes = entitiesOfType(draft, "box") as BoxEntity[];
     const box = boxes.find((entity) => samePos(entity.pos, target));
+    const goals = entitiesOfType(draft, "goal");
     const deltas: Delta[] = [{ type: "transition", id: player.id, to: { pos: target } }];
 
     if (box) {
@@ -33,6 +34,7 @@ export const pushRules = defineRules<PushState, Direction>({
       if (boxes.some((entity) => samePos(entity.pos, beyond))) return null;
 
       box.pos = beyond;
+      box.glow = goals.some((goal) => samePos(goal.pos, beyond)) ? 1 : 0;
       deltas.push({ type: "transition", id: box.id, to: { pos: beyond } });
     }
 
@@ -50,8 +52,6 @@ Let’s think through the questions this rule asks before anything moves. First,
 
 Only when every check passes do we change the state. We move the box first in our code, then the player. The order of those two assignments does not matter for the final result, because both happen inside the same draft and we return only after deciding the whole push is legal.
 
-The order of **deltas**, however, does matter. Deltas are the animation script. We describe the player’s slide first and the pushed box’s slide second, so when the move plays, the player leads and the box follows. If we reversed them, the box would seem to slide away before the player touched it.
+The order of _deltas_, however, does matter. Deltas are the animation script. We describe the player’s slide first and the pushed box’s slide second, so when the move plays, the player leads and the box follows. If we reversed them, the box would seem to slide away before the player touched it.
 
 There is also a reason we validate before mutating. If a push is blocked, returning `null` tells Rigidity to throw the draft away, so no half-finished push can leak into the real state. Even though the draft would protect us, checking first keeps the rule easy to read: we decide whether the move is legal, then we carry it out.
-
-Let’s test this reasoning with a narrow level: `#@$$GG#`. If the player walks right, the first box has another box immediately behind it, so the push must be refused. Nothing should move.

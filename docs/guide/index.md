@@ -31,7 +31,7 @@ The split marks the boundary between **what happened** (state change and deltas)
 4. [Sessions, transitions, and history](./04-sessions-and-history.md) — typed dispatch, unbounded history, status, diff-derived undo/reset deltas.
 5. [Deltas in depth](./05-deltas.md) — conventional shapes, custom deltas, ordering, automatic binding tweening.
 6. [Presentation, projection, and layers](./06-presentation-and-theme.md) — `Presentation<S,A>`, projection/composition, default layer stack, input bindings, viewport.
-7. [Entity visuals and bindings](./07-entity-views.md) — sprite specs, `EntityVisual` factories, runtime hosts, `update`/`layout`/`order`/`tween`, assets.
+7. [Entity visuals and bindings](./07-entity-views.md) — sprite specs, `EntityVisual` factories, runtime hosts, `layout`/`order`/`tween`, assets.
 8. [Layers and shared context](./08-overlays-and-layers.md) — custom layers, `boardLayer`, multiple `entityLayer`s, ordered stack, `VisualContext.shared`.
 9. [The default animator](./09-animation.md) — timing, built-in motions, projection-based movement, spawn/despawn host fades, bindings, cancellation.
 10. [Custom animation](./10-custom-animation.md) — registering motions, overriding built-ins, custom animator factories, async safety.

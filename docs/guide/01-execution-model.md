@@ -46,29 +46,26 @@ Undo and reset have no rule action, so the session derives deltas by diffing bef
 
 ### 1. Reconcile
 
-Using `transition.before` and `transition.after`, the runtime matches briskly by entity `id`:
+Using `transition.before` and `transition.after`, the runtime matches entities by `id`:
 
 - An entity only in `after` gets a new visual in a runtime host at its after-state projected pixel position.
-- An entity in both states keeps its visual/host. `visual.update(entity, after, transition)` applies after-state props, while the host **keeps its before pixel position** so the animator has a start point. Hosts are re-sorted from after state.
-- An entity only in `before` keeps its visual alive temporarily (pending removal) and is destroyed at finalize.
+- An entity in both states keeps its existing visual/host untouched. The runtime does not call `visual.update`; the animator owns every visual change through deltas, tween bindings, and registered motions. Hosts are re-sorted from after state.
+- An entity only in `before` keeps its visual alive temporarily (pending removal) and is destroyed after the animator finishes.
 - If an entity keeps the same `id` but changes `type`, the old visual is destroyed and a new one is created from the new type definition.
 - Custom layers receive `update(afterState, transition)`.
-
-Why update visuals to after state before animating? Because a visual derives canonical appearance from `(entity, state)`: textures, tint, drawings, visibility reflect the new state immediately. Runtime hosts/hosts alpha and declared tween bindings are then driven by the animator.
 
 ### 2. Animate
 
 The runtime calls `animator.play(transition)` and awaits it. The animator receives the typed transition (`kind`, `action`, `before`, `after`, `deltas`) and works through the current `Projection` and entity handles. The default animator builds a GSAP timeline from deltas and registered motions; a custom animator may do anything asynchronous as long as `play` resolves when finished or cancelled.
 
-### 3. Finalize
+### 3. Finalize cleanup
 
 After animation settles (or is cancelled), the runtime:
 
 1. Destroys visuals/hosts pending removal.
-2. Moves every surviving host to its after-state projected pixel cell, resets host alpha to `1`, and calls `visual.update(entity, after, undefined)`.
-3. Re-sorts entity hosts and calls custom layers with `(afterState, undefined)`.
+2. Re-sorts entity hosts and calls custom layers with `(afterState, undefined)`.
 
-A moved entity animates only if a delta or registered motion moves it; without one it snaps at finalize. Any visual-owned property changed by animation is restored by `update`.
+The runtime does not move or restyle survivors here. Every position, alpha, tint, or transform change must be produced by the animator from a delta, tween binding, or registered motion. A state change without a corresponding delta therefore leaves the visual unchanged—deltas are the presentation contract, not optional hints. A custom motion that changes visual properties when a turn ends is responsible for leaving them at the desired values.
 
 ### 4. Hooks and solved presentation
 
@@ -76,9 +73,9 @@ The runtime calls `hooks.transition(transition, ctx)`. If the transition was a `
 
 ```text
 action accepted (canAct)
-  ├─ reconcile visuals/hosts/layers(after, transition)
+  ├─ reconcile entity hosts/layers(after, transition)
   ├─ await animator.play(transition)
-  ├─ finalize: destroy removed, snap hosts/visuals/layers
+  ├─ cleanup removed hosts, update layers(after)
   ├─ await hooks.transition(transition)
   ├─ if solved step:
   │    await presentation.lifecycle.solved
@@ -86,18 +83,15 @@ action accepted (canAct)
   └─ busy = false → next action accepted
 ```
 
-## Stability contract
+## Visual ownership contract
 
-> **`visual.update(entity, state, transition?)` must reproduce the canonical look of a visual from current state.**
+> **On mount, the runtime calls `layout(projection)` and leaves all transition-time visual changes to the animator.**
 
-Finalize calls `update` again with the after state, so properties the visual owns and sets in `update` are restored. Therefore:
-
-- A custom motion that scales/rotates a visual's own content must use a property `update` resets, or reset it explicitly.
-- Sprite visuals reapply texture, anchor, alpha, tint, size, position, and visibility on every update.
-- The runtime owns each entity host (screen position, row order, spawn/despawn alpha). There are no `managed` or `preserveAlpha` flags.
-- Visuals declare animator-tweenable numeric properties explicitly through `tween` bindings.
-
-The runtime does not guess which display objects correspond to state fields.
+- `layout(projection)` builds/sizes the visual for the current projection; it is called once when the visual mounts and again on viewport or grid-extent changes.
+- Runtime never calls `visual.update` automatically. `update` is an optional manual hook for a custom motion or lifecycle that must replace appearance wholesale.
+- Movement, fades, textures, tints, and other changes during turns come from deltas, declared `tween` bindings, and registered motions. The default animator ends its tweens at their targets; zero-duration tweens apply their targets immediately.
+- The runtime owns each entity host (`host` position for initial placement/relayout, row order) and entity lifecycle; animator motions may drive host position/alpha during turns. There are no `managed` or `preserveAlpha` flags.
+- Visuals declare tweenable numeric properties explicitly through `tween` bindings. Rigidity cannot guess mappings from arbitrary drawing code.
 
 ## Rejection, locking, and interruption
 
@@ -145,7 +139,7 @@ Rigidity rules are ordinary TypeScript functions; a game may split them into hel
 
 ## Try it yourself
 
-With the tutorial project running, temporarily set the animator's move duration to `0` and make a move. Even with zero-duration motion, the transition still goes through reconcile, `animator.play` (which resolves immediately for a zero-duration timeline), finalize, and hooks. Only visible tweening disappears.
+With the tutorial project running, temporarily set the animator's move duration to `0` and make a move. Even with zero-duration motion, the transition still goes through reconciliation, `animator.play` (which applies target values immediately), cleanup, and hooks. Only visible tweening disappears.
 
 Then try pushing a box into a wall: no status change, history entry, or hook call occurs. Rejection happens before a transition exists.
 

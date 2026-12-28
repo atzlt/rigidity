@@ -111,7 +111,7 @@ The host alpha is runtime-owned and separate from the visual's own alpha/scale, 
 
 `update` records changed non-position entity fields. It is what undo/reset diffing produces for every changed property other than `id` and `pos`. It is also a reasonable conventional shape for rules to use when reporting state changes not covered by `transition`, though rules are free to invent a different tag.
 
-The default animator has no special declarative motion for `update` beyond the automatic binding pass described next: if a visual's `tween` declares a binding for a changed field whose before and after values are numeric, that binding tweens; otherwise the change simply appears at finalize/update. In particular, a sprite `texture` function change triggers a texture update during reconcile before animation, while finalize restores it again if the animator changed anything.
+The default animator has no special declarative motion for `update` beyond the automatic binding pass described next: if a visual's `tween` declares a binding for a changed field whose before and after values are numeric, that binding tweens. Otherwise an `update` delta changes nothing by itself—the visual only changes if a registered motion (or an explicit call to its optional `update` method) handles that field. For example, a sprite `texture` function that changes with state needs a motion that assigns the new texture from the after entity; the runtime does not refresh visuals automatically during transitions.
 
 ## Automatic binding tweening: any delta with an `id`
 

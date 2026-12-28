@@ -394,10 +394,10 @@ describe("GameRuntime", () => {
     press("ArrowRight", { repeat: true });
     await flush();
 
-    // Accepted action with entity field update; sprite tint reflects state.
+    // Accepted action updates state; the visual only changes through deltas/tweens.
     runtime.dispatch("charge");
     await flush();
-    expect((runtime.entity(1)!.visual.content as Sprite).tint).toBe(0xff0000);
+    expect(session.state.entities[0].charge).toBe(1);
 
     // Modifier combinations and editable targets are ignored.
     const before = session.state.entities[0].pos.clone();
@@ -499,22 +499,20 @@ describe("GameRuntime", () => {
     await disabled.runtime.unmount();
   });
 
-  it("reconciles added, moved, removed, and updated visuals around the animator", async () => {
+  it("reconciles added, moved, removed, and retyped hosts around the animator", async () => {
     const log: string[] = [];
     const animator = gatedAnimator();
     const presentation = defaultPresentation({
       animator: animator.factory,
       entityVisuals: {
         player: {
-          create(_ctx, _entity) {
+          create() {
             const root = new Container();
             root.label = "player";
             return {
               root,
-              update(entity, state, transition) {
-                log.push(
-                  `player:update:${(entity as TestEntity).charge}:${state.entities.length}:${transition?.kind ?? "none"}`,
-                );
+              update() {
+                log.push("player:update-called");
               },
               destroy() {
                 log.push("player:destroy");
@@ -529,8 +527,8 @@ describe("GameRuntime", () => {
             root.label = "token";
             return {
               root,
-              update(_entity, _state, transition) {
-                log.push(`token:update:${transition?.kind ?? "none"}`);
+              update() {
+                log.push("token:update-called");
               },
               destroy() {
                 log.push("token:destroy");
@@ -545,47 +543,60 @@ describe("GameRuntime", () => {
     await runtime.mount();
     log.length = 0;
 
-    // Moved view stays at its before position while the animator runs.
+    // Runtime never calls visual.update on transitions.
     animator.block();
     runtime.dispatch("right");
     expect(animator.isPlaying()).toBe(true);
     const player = runtime.entity(1)!;
     expect(player.host.position).toMatchObject({ x: 10, y: 10 });
-    expect(log).toEqual(["player:update:0:1:step"]);
+    expect(log).toEqual([]);
     animator.release();
     await waitUntilIdle(runtime);
-    expect(player.host.position).toMatchObject({ x: 20, y: 10 });
-    expect(log.at(-1)).toBe("player:update:0:1:none");
+    // This custom animator is a no-op, so it owns (and does not perform) movement.
+    expect(player.host.position).toMatchObject({ x: 10, y: 10 });
+    expect(log).toEqual([]);
     log.length = 0;
 
-    // Added view exists before the animator and sits at its cell.
+    // Added view exists before the animator and sits at its after cell.
     animator.block();
     runtime.dispatch("spawn");
     const token = session.state.entities.find((entity) => entity.type === "token")!;
     const tokenHandle = runtime.entity(token.id)!;
     expect(tokenHandle.host.position).toMatchObject({ x: 0, y: 0 });
-    expect(log).toEqual(["player:update:0:2:step", "token:update:step"]);
+    expect(log).toEqual([]);
     animator.release();
     await waitUntilIdle(runtime);
-    log.length = 0;
+    expect(log).toEqual([]);
 
     // Removed view survives until the animator finishes, then is destroyed.
     animator.block();
     runtime.dispatch("despawn");
     expect(runtime.entity(token.id)).toBeDefined();
-    expect(log).toEqual(["player:update:0:1:step"]);
+    expect(log).toEqual([]);
     animator.release();
     await waitUntilIdle(runtime);
     expect(runtime.entity(token.id)).toBeUndefined();
-    expect(log).toContain("token:destroy");
+    expect(log).toEqual(["token:destroy"]);
+    log.length = 0;
 
-    // A type replacement rebuilds the visual for the same entity id.
+    // A type replacement rebuilds the host visual for the same entity id.
     animator.block();
     runtime.dispatch("retype");
     expect(runtime.entity(1)!.host.children[0].label).toBe("token");
     animator.release();
     await waitUntilIdle(runtime);
-    expect(log).toContain("player:destroy");
+    expect(log).toEqual(["player:destroy"]);
+  });
+
+  it("moves entity hosts through the projection with the default animator", async () => {
+    const presentation = defaultPresentation();
+    const { runtime } = baseRuntime({ presentation });
+    await runtime.mount();
+    const player = runtime.entity(1)!;
+    expect(player.host.position).toMatchObject({ x: 10, y: 10 });
+    runtime.dispatch("right");
+    await waitUntilIdle(runtime);
+    expect(player.host.position).toMatchObject({ x: 20, y: 10 });
   });
 
   it("keeps view-owned appearance separate from runtime host fades and declared tweens", async () => {
@@ -777,16 +788,17 @@ describe("GameRuntime", () => {
       projection: reflectProjection(translateProjection(base, { x: 5, y: 0 }), "x"),
       entityVisuals: {
         player: {
-          create(ctx) {
+          create() {
             const root = new Container();
             return {
               root,
-              update(entity) {
+              update() {
                 root.position.set(0, 0);
-                observed.push(ctx.projection.cellRect(entity.pos.x, entity.pos.y).x);
+                observed.push(0);
               },
               layout(projection) {
                 const rect = projection.cellRect(1, 1);
+                observed.push(rect.x);
                 root.scale.set(rect.width / 10);
               },
             };
@@ -808,6 +820,7 @@ describe("GameRuntime", () => {
     // Recenter to x=80, translate to 85, reflect around the new center x=100.
     expect(runtime.projection.cellRect(1, 1).x).toBeCloseTo(95);
     expect(handle.host.position.x).toBeCloseTo(95);
+    expect(observed.at(-1)).toBeCloseTo(95);
   });
 
   it("uses default fitted projection when none is supplied", async () => {
@@ -844,8 +857,8 @@ describe("GameRuntime", () => {
     expect(log.at(-1)).toBe("spawn-override");
     await waitUntilIdle(runtime);
     const token = runtime.session.state.entities.find((entity) => entity.type === "token")!;
-    // Finalize resets the runtime host alpha regardless of custom motion.
-    expect(runtime.entity(token.id)!.host.alpha).toBe(1);
+    // The registered motion owns the host alpha; the runtime does not reset it.
+    expect(runtime.entity(token.id)!.host.alpha).toBe(0.7);
   });
 
   it("gates actions during animation while undo/reset interrupt and cancel", async () => {

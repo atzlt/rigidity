@@ -123,7 +123,7 @@ Resize behavior:
 ## Action locking and interruption
 
 - While a transition animates, runs hooks, or awaits presentation `solved`, `inputEnabled` is false and `dispatch` returns `null`. Keyboard action keys do nothing.
-- Undo, reset, and quit remain available while busy. Starting undo/reset cancels the current animation, increments the runtime generation, and starts the new transition; the superseded transition skips remaining finalize/hooks.
+- Undo, reset, and quit remain available while busy. Starting undo/reset cancels the current animation, increments the runtime generation, and starts the new transition; the superseded transition skips remaining cleanup/hooks.
 - Async `transition`, presentation `solved`, or `solved` hooks keep actions locked until they settle.
 - `quit()` cancels animation and suppresses pending transition/solved hooks before teardown.
 - An animator `play()` promise that never resolves locks game actions indefinitely by design; fix the animator rather than treating it as pause.
@@ -217,7 +217,7 @@ A runtime drives one session/level. To move to another level, create a new game/
 - After `runtime.mount()`, `inputEnabled` is true only after presentation `enter` and `hooks.start` settle.
 - Dispatch an action and check immediate state synchronously; wait for `inputEnabled` to become true again before asserting final positions/alpha. Assert pixel positions through `runtime.projection.cellRect`.
 - Test rejected actions return `null` without locking input.
-- Test interruption with a gated animator: dispatch undo/reset while busy, release/cancel, and assert the superseded pipeline skips finalize/hooks.
+- Test interruption with a gated animator: dispatch undo/reset while busy, release/cancel, and assert the superseded pipeline skips cleanup/hooks.
 - Test input with `keyboardTarget` and bubbling `KeyboardEvent`s, including defaultPrevented, modifiers, editable targets, and repeats.
 
 ## Common pitfalls

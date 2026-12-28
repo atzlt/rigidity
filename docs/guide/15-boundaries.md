@@ -76,9 +76,9 @@ Every presentation piece has an extension/replacement path:
 
 The stability contract:
 
-- `visual.update(entity, state, transition?)` derives canonical look from state; finalize restores it.
-- Runtime owns each entity host (screen position, row order, spawn/despawn alpha); visuals own `root`/`content` and any properties they animate through declared `tween` bindings.
-- `visual.layout(projection)` rebuilds pixel geometry on projection changes; visuals/layers use `Projection.cellRect`, not fixed board dimensions.
+- Mount calls `visual.layout(projection)` only; the runtime never calls `visual.update` automatically. Deltas, declared tween bindings, and animator motions own all transition-time visual changes.
+- Runtime owns each entity host's initial placement and row order during reconciliation; animator motions drive host position/alpha and visual properties during turns. There is no finalize snap or visual reset.
+- `visual.layout(projection)` rebuilds pixel geometry on mount and projection changes; visuals/layers use `Projection.cellRect`, not fixed board dimensions. `visual.update` remains optional for a custom motion that must replace appearance wholesale.
 - Runtime hooks and presentation callbacks may be async and errors are isolated/logged.
 
 ## Typed actions and delta payloads
@@ -93,28 +93,28 @@ Each `Session` has unbounded undo history for one level, including reset entries
 
 ## When to extend where
 
-| Need                             | Intended seam                                      | Notes                                                                       |
-| -------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
-| Special state snapshotting       | `Rules.clone`                                      | Default lodash `cloneDeep`; custom only when needed.                        |
-| New action semantics             | `Rules.step` with `A`                              | Validate/mutate draft/return deltas.                                        |
-| Cell-to-pixel placement/resizing | `Presentation.projection`                          | `fitProjection`, `fixedProjection`, combinators.                            |
-| Entity drawing                   | `EntityVisual` factory / sprite spec               | Under runtime host; `root`/`content`, `update`, `layout`, `order`, `tween`. |
-| Board/floor/grid look            | `boardLayer(options)` or custom layer              | Style lives on the layer.                                                   |
-| Full-cell mask/traces/tooltips   | Custom `Layer` in `Presentation.layers`            | Place before/after entity layers as needed.                                 |
-| Entity subset in separate layer  | `entityLayer({ include })`                         | Each entity matches at most one entity layer.                               |
-| Custom delta visual              | Delta type + `animator.register` motion            | Shares timeline/cancellation; automatic bindings still run.                 |
-| Change built-in motion           | Register for `transition`/`spawn`/`despawn`        | Built-in exports can be wrapped/reused.                                     |
-| Replace all animation            | `Presentation.animator` factory                    | Implement `play`/`cancel`; always settle promises.                          |
-| Animated numeric visual property | `EntityVisual.tween` binding + `update` mapping    | Binding targets visual-owned object; host fades separate.                   |
-| Animated visual transform        | Registered motion/custom animator + `update` reset | Runtime resets host position/alpha; visual transforms restored by `update`. |
-| Shared per-runtime handles       | `VisualContext.shared` / `AnimatorContext.shared`  | Use symbols; no module globals.                                             |
-| Visual entrance/win/exit         | `Presentation.lifecycle`                           | Shared by scenes and workbench.                                             |
-| Host HUD/navigation              | `GameHooks`                                        | Lifecycle callbacks passed to runtime/`play`.                               |
-| Host layout/menus/HUD            | `GameRuntime` with own app + viewport              | Call `setViewport` on resize.                                               |
-| Full-screen prototype            | `play(game, initialState, options)`                | Owns app/lifecycle; returns handle.                                         |
-| Level editing                    | `mountWorkbench` + `LevelFormat<S>` + `Game<S,A>`  | Host styles semantic DOM; dynamic import.                                   |
-| Different input/UI styling       | `keyboard: false` + host input; host CSS           | Workbench classes are host-styled.                                          |
-| New level syntax                 | `LevelFormat<S>`                                   | Text to initial state, throwable errors, optional stringify.                |
+| Need                             | Intended seam                                     | Notes                                                                                       |
+| -------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Special state snapshotting       | `Rules.clone`                                     | Default lodash `cloneDeep`; custom only when needed.                                        |
+| New action semantics             | `Rules.step` with `A`                             | Validate/mutate draft/return deltas.                                                        |
+| Cell-to-pixel placement/resizing | `Presentation.projection`                         | `fitProjection`, `fixedProjection`, combinators.                                            |
+| Entity drawing                   | `EntityVisual` factory / sprite spec              | Under runtime host; `root`/`content`, `layout`, `order`, `tween`; optional manual `update`. |
+| Board/floor/grid look            | `boardLayer(options)` or custom layer             | Style lives on the layer.                                                                   |
+| Full-cell mask/traces/tooltips   | Custom `Layer` in `Presentation.layers`           | Place before/after entity layers as needed.                                                 |
+| Entity subset in separate layer  | `entityLayer({ include })`                        | Each entity matches at most one entity layer.                                               |
+| Custom delta visual              | Delta type + `animator.register` motion           | Shares timeline/cancellation; automatic bindings still run.                                 |
+| Change built-in motion           | Register for `transition`/`spawn`/`despawn`       | Built-in exports can be wrapped/reused.                                                     |
+| Replace all animation            | `Presentation.animator` factory                   | Implement `play`/`cancel`; always settle promises.                                          |
+| Animated numeric visual property | `EntityVisual.tween` binding                      | Initialize target in factory; animator owns tween thereafter. Host fades separate.          |
+| Animated visual transform        | Registered motion/custom animator                 | Motion must restore/end at desired visual values; runtime does not snap survivors.          |
+| Shared per-runtime handles       | `VisualContext.shared` / `AnimatorContext.shared` | Use symbols; no module globals.                                                             |
+| Visual entrance/win/exit         | `Presentation.lifecycle`                          | Shared by scenes and workbench.                                                             |
+| Host HUD/navigation              | `GameHooks`                                       | Lifecycle callbacks passed to runtime/`play`.                                               |
+| Host layout/menus/HUD            | `GameRuntime` with own app + viewport             | Call `setViewport` on resize.                                                               |
+| Full-screen prototype            | `play(game, initialState, options)`               | Owns app/lifecycle; returns handle.                                                         |
+| Level editing                    | `mountWorkbench` + `LevelFormat<S>` + `Game<S,A>` | Host styles semantic DOM; dynamic import.                                                   |
+| Different input/UI styling       | `keyboard: false` + host input; host CSS          | Workbench classes are host-styled.                                                          |
+| New level syntax                 | `LevelFormat<S>`                                  | Text to initial state, throwable errors, optional stringify.                                |
 
 ## Compatibility and change expectations
 

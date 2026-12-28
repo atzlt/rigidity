@@ -68,7 +68,7 @@ The core package provides helpers for the common entity operations. They accept 
 | `removeEntity(state, id)`           | Removes and returns an entity, or `undefined`.          |
 | `nextEntityId(entities)`            | Computes a fresh `id` without adding an entity.         |
 
-Rigidity assigns `id` values when the initial state is built. `addEntity` uses `nextEntityId`, which picks `max(id) + 1` starting from 1. Each `id` must be stable and unique; the runtime matches entity visuals to entities by `id` on every transition. If you assign `id` values manually, keep the same guarantee.
+Rigidity assigns `id` values when the initial state is built. `addEntity` uses `nextEntityId`, which picks `max(id) + 1` starting from 1, so real ids are never `0` and `0` can serve as a “not assigned yet” sentinel. Each `id` must be stable and unique; the runtime matches entity visuals to entities by `id` on every transition. If you assign `id` values manually, keep the same guarantee.
 
 ```ts
 const state: DungeonState = { map, entities: [], playerId: 0, turn: 0 };

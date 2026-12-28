@@ -54,7 +54,7 @@ const bump: Motion<PushState, Direction> = (delta, api) => {
 pushAnimator.register("bump", bump);
 ```
 
-`createDefaultAnimator` gives us an animator that already knows how to move pieces, fade new ones in, and fade removed ones out using the timing we chose. `pushAnimator.register("bump", bump)` adds one more reaction: whenever a delta with type `"bump"` appears, run our `bump` function. If we registered `"transition"`, `"spawn"`, or `"despawn"` instead, we would replace one of the built-in reactions.
+`createDefaultAnimator` gives us an animator that already knows how to move pieces, fade new ones in, fade removed ones out using the timing we chose, and animate the box tint through the `tween` binding from the previous chapter. `pushAnimator.register("bump", bump)` adds one more reaction: whenever a delta with type `"bump"` appears, run our `bump` function. If we registered `"transition"`, `"spawn"`, or `"despawn"` instead, we would replace one of the built-in reactions.
 
 Inside `bump`:
 
@@ -64,6 +64,6 @@ Inside `bump`:
 
 Let’s import `pushAnimator` in `src/presentation.ts` and set `animator: pushAnimator` in `pushPresentation`. Moving or pushing now slides the pieces while they pulse.
 
-Our box visual sets `root.scale.set(1)` inside `update`. Rigidity calls `update` with the current state when a turn settles, so even if an animation is interrupted by undo or reset, the box returns to its normal size. Without that reset, a stopped pulse could leave a box permanently enlarged.
+The `yoyo` and `repeat` settings make the scale return to `1` on their own. The animator owns the final state of every motion: any custom motion that changes a visual property must end at the value the next turn expects.
 
-Let’s play with the effect. We change the duration to `0.4`, the scale to `1.4`, and the timeline position from `0` to `"<"`. Then we can remove `root.scale.set(1)` from the box’s `update`, remove `yoyo` and `repeat`, and leave the scale at `1.2`. Pushing a few boxes leaves them too large—because nothing restores their scale anymore. When we put the reset line back, they recover.
+Let’s play with the effect. We change the duration to `0.4`, the scale to `1.4`, and the timeline position from `0` to `"<"`. If we remove `yoyo` and `repeat` while leaving the scale at `1.2`, each pulse leaves the box larger until a later motion resets it. Put `yoyo` and `repeat` back and the box recovers every turn.

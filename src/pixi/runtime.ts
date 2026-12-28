@@ -258,7 +258,7 @@ export class GameRuntime<S extends GameState, A> {
       const entity = state.entities[index];
       const layer = this.layerForEntity(entity, state);
       if (!layer) continue;
-      this.createHost(entity, layer, state, index, undefined);
+      this.createHost(entity, layer, index);
     }
 
     this.updateCustomLayers(state, undefined);
@@ -266,6 +266,7 @@ export class GameRuntime<S extends GameState, A> {
 
     const animatorCtx = {
       shared: this.shared,
+      texture: this.resolveTexture,
       entity: (id: number) => this.hosts.get(id),
     } as AnimatorContext<S, A>;
     Object.defineProperty(animatorCtx, "projection", {
@@ -296,9 +297,7 @@ export class GameRuntime<S extends GameState, A> {
   private createHost(
     entity: Entity,
     layer: RuntimeEntityLayer<S>,
-    state: S,
     stateIndex: number,
-    transition: Transition<S, A> | undefined,
   ): HostEntry<S, A> {
     const visual = createEntityVisual(
       this.presentation.entityVisuals?.[entity.type],
@@ -323,7 +322,6 @@ export class GameRuntime<S extends GameState, A> {
       keep: true,
     };
     this.hosts.set(entity.id, entry);
-    visual.update(entity, state, transition);
     visual.layout?.(this.currentProjection);
     return entry;
   }
@@ -466,11 +464,10 @@ export class GameRuntime<S extends GameState, A> {
           const rect = this.currentProjection.cellRect(entity.pos.x, entity.pos.y);
           existing.host.position.set(rect.x, rect.y);
         }
-        existing.visual.update(entity, after, transition);
         continue;
       }
 
-      this.createHost(entity, target, after, afterIndex.get(entity.id) ?? 0, transition);
+      this.createHost(entity, target, afterIndex.get(entity.id) ?? 0);
     }
 
     for (const entry of this.hosts.values()) {
@@ -492,13 +489,6 @@ export class GameRuntime<S extends GameState, A> {
       }
     }
     this.pendingRemoval = [];
-
-    for (const entry of this.hosts.values()) {
-      const rect = this.currentProjection.cellRect(entry.entity.pos.x, entry.entity.pos.y);
-      entry.host.position.set(rect.x, rect.y);
-      entry.host.alpha = 1;
-      entry.visual.update(entry.entity, transition.after, undefined);
-    }
 
     this.sortEntityLayers(transition.after);
     this.updateCustomLayers(transition.after, undefined);

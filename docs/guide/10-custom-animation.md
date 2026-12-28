@@ -146,7 +146,7 @@ tween: {
 },
 ```
 
-and set the same alpha in `update`. Then any delta naming the box (including custom tags) automatically animates the glow change. No registered motion is needed.
+and initialize `root.alpha` from the initial box’s `glow` in the visual factory. Then any delta naming the box (including custom tags) automatically animates the glow change. No registered motion is needed.
 
 ## Writing a custom animator
 
@@ -162,7 +162,7 @@ interface AnimatorContext<S, A> {
 }
 ```
 
-A no-op animator is the simplest custom animator; finalize snaps everything immediately:
+A no-op animator resolves immediately and leaves all visual values unchanged; it is useful only when nothing visible needs to move or change:
 
 ```ts
 const instantAnimator: AnimatorFactory<MyState, MyAction> = () => ({
@@ -214,7 +214,7 @@ function createTimedAnimator(): Animator<MyState, MyAction> {
 }
 ```
 
-After every `await`, verify your generation/cancel flag before touching display objects. The runtime also ignores stale finalize/hooks through its own generation check, but your animator must stop animating stale work.
+After every `await`, verify your generation/cancel flag before touching display objects. The runtime also ignores stale cleanup/hooks through its own generation check, but your animator must stop animating stale work.
 
 ### Wrapping the default animator
 
@@ -263,8 +263,8 @@ The wrapper resolves once, cancels both its timer and the base timeline, and del
 
 - `play(transition)` must resolve when the animation finishes **or is cancelled**. An unresolved promise locks game actions indefinitely.
 - `cancel()` must stop in-flight work and settle the pending `play` promise. The runtime calls it when undo/reset supersedes a busy transition, when quit/unmount begins, and on teardown.
-- Use `ctx.entity(id)` for live handles (including pending removals) and `transition.before`/`after` for snapshots. New entity visuals exist before `play`; removed hosts stay until finalize.
-- An exception thrown/rejected from `play` is caught by the runtime, logged `rigidity: animator failed`, and finalize still runs when the transition is current. Do not use exceptions as normal cancellation.
+- Use `ctx.entity(id)` for live handles (including pending removals), `ctx.texture(ref)` for texture lookup, and `transition.before`/`after` for snapshots. New entity visuals exist before `play`; removed hosts stay until cleanup.
+- An exception thrown/rejected from `play` is caught by the runtime, logged `rigidity: animator failed`, and cleanup still runs when the transition is current. Do not use exceptions as normal cancellation.
 - `ctx.shared` is the same per-runtime scratch map available to visuals and layers. Use it to find layer containers for board-wide effects.
 - Importing `rigidity/pixi` registers GSAP's Pixi plugin, so `pixi: { ... }` tween properties work out of the box.
 
@@ -275,7 +275,7 @@ GSAP timelines need jsdom or a browser. Useful runtime test patterns:
 - After `dispatch`, `inputEnabled` remains false until `play` and hooks settle; wait for idle with a timeout before asserting final positions/alpha.
 - While a gated animator is paused, assert reconcile state: surviving hosts stay at their before pixel position; new hosts sit at their after cell; removed hosts still exist.
 - Assert final positions by `projection.cellRect(...)` rather than hard-coded cell arithmetic.
-- Test cancellation by starting a gated animation, dispatching undo/reset, releasing/cancelling, and asserting the superseded transition does not finalize/hook.
+- Test cancellation by starting a gated animation, dispatching undo/reset, releasing/cancelling, and asserting the superseded transition does not clean up/hook.
 - Assert rejected actions never call the animator.
 
 ## Common pitfalls
@@ -283,7 +283,7 @@ GSAP timelines need jsdom or a browser. Useful runtime test patterns:
 - **Awaiting inside a registered motion.** Motions are synchronous; use a custom animator for async work.
 - **Replacing a built-in motion by accident.** Registering `"transition"`, `"spawn"`, or `"despawn"` replaces its built-in behavior.
 - **Forgetting to settle on cancel.** Unresolved old promises and stuck actions follow.
-- **Animating destroyed hosts.** Removed visuals exist during animation but are destroyed at finalize; await/resolve before touching them afterward.
+- **Animating destroyed hosts.** Removed visuals exist during animation but are destroyed during cleanup; await/resolve before touching them afterward.
 - **Ignoring the projection.** Use `api.projection.cellRect`, not fixed cell arithmetic, so custom motions follow resize and projection changes.
 - **Adding duplicate property tweens.** You can conflict with automatic binding tweening or explicit `transition.to`; choose one path per property.
 

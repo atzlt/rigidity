@@ -54,7 +54,7 @@ mount():
 transition pipeline:
   reconcile visuals/hosts/layers (after state + transition)
   await animator.play(transition)
-  finalize (destroy removed, snap hosts, restore visuals, update layers)
+  cleanup (destroy removed, update layers)
   await hooks.transition(transition)
   if step and session.status === "solved":
     await presentation.lifecycle.solved
@@ -83,7 +83,7 @@ Runs after the scene is built, input is attached, and presentation `enter` has s
 
 ### `transition(transition, ctx)`
 
-Runs after animation and finalize for every step, undo, and reset. It receives the full transition (`kind`, `action` for steps, `before`, `after`, `deltas`) and context. Typical uses: update HUD text, analytics, score, host messages.
+Runs after animation and cleanup for every step, undo, and reset. It receives the full transition (`kind`, `action` for steps, `before`, `after`, `deltas`) and context. Typical uses: update HUD text, analytics, score, host messages.
 
 The runtime awaits it before proceeding; actions remain locked until it settles. It does not run for rejected actions or after teardown begins. Because presentation `solved` runs after this hook, a host can update solved-adjacent state here before a visual celebration begins, but `presentation.solved` is the place for board-level win animation.
 

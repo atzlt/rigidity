@@ -87,26 +87,23 @@ const entityVisuals: Record<string, EntityVisualDefinition<MyState, MyAction>> =
       const lamp = new Graphics();
       root.addChild(base, lamp);
 
-      const draw = () => {
-        const rect = ctx.projection.cellRect(entity.pos.x, entity.pos.y);
-        const w = rect.width;
-        const h = rect.height;
-        base.clear();
-        base.roundRect(w * 0.18, h * 0.3, w * 0.64, h * 0.4, 8).fill(0x334155);
-        lamp.clear();
-        lamp.circle(w / 2, h * 0.42, w * 0.1).fill(0xffd76d);
-      };
-      draw();
+      lamp.alpha = 0.2 + 0.8 * (entity as { glow: number }).glow;
 
       return {
         root,
         content: root,
         order: () => 1,
-        layout() {
-          draw();
+        tween: {
+          glow: { target: lamp, property: "alpha", map: (v) => 0.2 + 0.8 * v },
         },
-        update(next) {
-          lamp.visible = Boolean((next as SwitchEntity).active);
+        layout() {
+          const rect = ctx.projection.cellRect(0, 0);
+          const w = rect.width;
+          const h = rect.height;
+          base.clear();
+          base.roundRect(w * 0.18, h * 0.3, w * 0.64, h * 0.4, 8).fill(0x334155);
+          lamp.clear();
+          lamp.circle(w / 2, h * 0.42, w * 0.1).fill(0xffd76d);
         },
         destroy() {
           // Remove listeners or external resources here if any.
@@ -121,8 +118,8 @@ Field by field:
 
 - **`root`** is required. The runtime puts it inside its own entity host container, places the host at the projected cell, orders it, and destroys it when the entity visual is removed or the runtime tears down.
 - **`content`** is optional. `visualContent(visual)` returns `content ?? root`. It exists for presentation-driven transform animations (entrance/exit/win scaling) so scaling can happen around the visual body's natural origin. The runtime only animates the host, not `content`.
-- **`update(entity, state, transition?)`** runs on mount, during reconcile for surviving entities with the after state and active transition, and during finalize/snap with the after state and `undefined`. It receives the entity from the relevant snapshot. Derive canonical appearance from `(entity, state)` so finalize restores it.
-- **`layout(projection)`** runs when the projection changes. Use it to recompute pixel geometry (for example cell-sized Graphics). It is also called after initial creation.
+- **`update?(entity, state, transition?)`** is an optional manual hook. The runtime does not call it automatically: mount calls `layout`, while the animator owns transition-time changes through deltas, `tween` bindings, and registered motions. Call it explicitly from a custom motion or lifecycle when a visual needs a complete appearance replacement that cannot be expressed as a tween.
+- **`layout(projection)`** runs once when the visual mounts and again when the projection changes. Build/redraw pixel geometry here (for example cell-sized Graphics); the factory does not need to call layout/draw itself because mount calls `layout` immediately.
 - **`order(entity, state)`** is an optional numeric tie-breaker inside the owning entity layer. Runtime entity ordering is projected row first, then `order`, then state order.
 - **`tween`** is an optional map from entity state property name to a `VisualPropertyBinding`. The default animator uses it for automatic changed-property tweening and for explicit `transition` delta targets.
 - **`destroy()`** is called right before the runtime destroys the host. Use it for non-container resources. The runtime destroys the host and its children, including `root`; do not destroy `root` yourself in normal removal.
@@ -199,13 +196,13 @@ const visual: EntityVisual<MyState, MyAction> = {
     scaleX: { target: sprite.scale, property: "x", map: (v) => 0.8 + 0.2 * v },
     tint: { target: sprite, property: "tint" },
   },
-  update(entity) {
-    root.alpha = 0.4 + 0.6 * entity.glow;
-    sprite.rotation = entity.rotation;
-    sprite.scale.x = 0.8 + 0.2 * entity.scaleX;
-    sprite.tint = entity.tint;
-  },
 };
+
+// In the factory, initialize from the starting entity with the same mappings:
+root.alpha = 0.4 + 0.6 * (initialEntity as MyEntity).glow;
+sprite.rotation = (initialEntity as MyEntity).rotation;
+sprite.scale.x = 0.8 + 0.2 * (initialEntity as MyEntity).scaleX;
+sprite.tint = (initialEntity as MyEntity).tint;
 ```
 
 Rules for bindings:
@@ -214,7 +211,7 @@ Rules for bindings:
 - The target property must be numeric and writable. `target` may be a nested object such as `sprite.scale` with property `"x"`.
 - `map` applies to both endpoints. For explicit `transition` delta keys, the start comes from the before entity property (or `0` when absent) and the end is the delta target.
 - The binding key matches the entity property name, not the target property name.
-- `update` must derive the visual property from the same mapping so mount, reconcile, and finalize show canonical state.
+- Initialize the visual property from the initial entity with the same mapping when the visual is created; after mount, the tween binding owns that property.
 - Automatic changed-binding tweening runs for any delta naming the entity’s `id`. Explicit `transition` delta targets tween through bindings as well. See [chapter 5](./05-deltas.md) and [chapter 9](./09-animation.md).
 
 A common pattern keeps the mapping in one place:
@@ -222,34 +219,34 @@ A common pattern keeps the mapping in one place:
 ```ts
 const alphaFor = (value: number) => 0.4 + 0.6 * value;
 
+// In the factory, initialize from the starting entity:
+root.alpha = alphaFor(initialEntity.glow);
+
 const visual = {
   root,
   tween: { glow: { target: root, property: "alpha", map: alphaFor } },
-  update(entity) {
-    root.alpha = alphaFor(entity.glow);
-  },
 };
 ```
 
 ## Visual lifecycle across transitions
 
-The runtime reconciles entity visuals against the after state for every transition (step, undo, or reset):
+For each transition (step, undo, or reset), the runtime reconciles entity hosts against the after state:
 
-- **New entity** — the visual is created from its type definition, mounted in an entity host at the after-state projected cell, and updated with `(entity, after, transition)`. It is added to whichever entity layer matches its `include` predicate.
-- **Surviving entity** — the existing visual and host are kept. If its entity `type` changed, the old visual is destroyed and a new one is created. Otherwise the visual is updated with the after state while the host keeps its before pixel position so animation motions can move it; ordering is updated from the after state.
-- **Removed entity** — the visual stays alive in its host and is marked pending removal. It is not updated before animation. After the animator finishes, finalize destroys it.
+- **New entity** — the visual is created from its type definition with the initial (after-state) entity, mounted in an entity host at the after-state projected cell, and laid out with `layout(projection)`. It belongs to whichever entity layer matches its `include` predicate.
+- **Surviving entity** — the existing visual and host are kept untouched. If its entity `type` changed, the old visual is destroyed and a new one is created. Host ordering is updated from the after state.
+- **Removed entity** — the visual stays alive in its host and is marked pending removal. After the animator finishes, cleanup destroys it.
 
-At finalize, removed visuals are destroyed, every surviving host is placed at its after-state projected cell, host alpha is reset to `1`, and `visual.update(entity, after, undefined)` restores canonical visuals. Custom layers then receive `(after, undefined)`.
+The runtime does not call `visual.update` on survivors before or after animation and does not move survivors to after-state positions. The animator owns every visual change through deltas, bindings, and registered motions. Custom layers receive `(after, transition)` during reconcile and `(after, undefined)` after animation; removed hosts are destroyed at cleanup.
 
-A visual removed because its entity was removed is not updated with after-state props; its last appearance remains during despawn animation. If an entity’s `id` persists but its `type` changes, the old visual's `destroy` runs and a new visual is built from the new type's definition.
+A visual removed because its entity was removed keeps its last appearance during despawn animation. If an entity’s `id` persists but its `type` changes, the old visual’s `destroy` runs and a new visual is built from the new type’s definition.
 
 ## Hiding entities versus deleting them
 
 For games with a fixed cast (reusable boxes, plates, doors), keep entities in state and hide or restyle them in the visual:
 
 - sprite spec `visible: false` or `texture: undefined`;
-- custom `update` setting `root.visible = false` or drawing nothing;
-- alpha/scale derived from state.
+- a tween binding or custom motion driving `root.visible`, alpha, tint, or scale from a numeric state field;
+- an explicit `visual.update(...)` call from a custom motion when appearance must be replaced wholesale.
 
 Stable `id` values preserve hosts and tween bindings. Add or remove entities in rules only when an entity truly exists conditionally (projectiles, collectibles), where creating/destroying a visual is desired.
 
@@ -270,9 +267,9 @@ Clean up listeners or external references in `destroy`. For shared tooltip or se
 
 ## Common visual mistakes
 
-- **Not restoring transforms in `update`.** If a custom motion tweens a visual's own child transform and `update` does not reset it, finalize cannot restore it. The runtime host position/alpha are restored by the runtime; visual-owned properties are the visual's responsibility.
+- **Leaving a visual changed after a motion.** The runtime has no final `update` pass; a custom motion that tweens or replaces visual properties must end at the desired values or reset transient transforms itself.
 - **Using a Point property as a binding target.** A binding writes a single numeric property. Target `sprite.scale` with property `"x"` or `"y"`, not `sprite` with `"scale"`.
-- **Assuming `update` runs once.** It runs on mount, every reconcile, and finalize; it must be idempotent.
+- **Expecting `update` to run automatically.** Mount only calls `layout`; deltas, tween bindings, and motions own all changes during turns.
 - **Forgetting projection changes.** If a custom visual draws at fixed pixel sizes, implement `layout` and read `ctx.projection.cellRect`.
 - **Accessing destroyed visuals.** `runtime.entity(id)` returns the live handle including pending removals until finalize. Do not keep stale references without checking existence.
 - **Letting visuals own game logic.** A visual renders `(entity, state)` and may call host callbacks; rules and session own state.
@@ -281,7 +278,7 @@ Clean up listeners or external references in `destroy`. For shared tooltip or se
 
 - `entityVisuals` maps entity types to sprite specs or custom `EntityVisual` factories.
 - Custom visuals own a Pixi subtree under a runtime-managed host in screen pixels.
-- `update` derives canonical visuals from state; `layout` rebuilds pixel geometry when the projection changes.
+- Mount calls `layout` to build pixel geometry; transition-time changes come from deltas, tween bindings, and registered motions.
 - `tween` bindings connect numeric entity properties to numeric visual properties.
 - Missing visual definitions draw nothing; there is no placeholder fallback.
 

@@ -103,6 +103,7 @@ describe("minimal push rules", () => {
     ]);
     expect(player.pos).toMatchObject({ x: 3, y: 1 });
     expect(boxes[0].pos).toMatchObject({ x: 4, y: 1 });
+    expect(boxes[0]).toMatchObject({ glow: 1 });
 
     // The wall behind the goal blocks pushing the box further.
     expect(pushRules.step(state, "right")).toBeNull();
@@ -157,7 +158,11 @@ describe("minimal push rules", () => {
 
     const undone = session.undo()!;
     expect(session.status).toBe("unsolved");
-    expect(undone.deltas.map((delta) => delta.type)).toEqual(["transition", "transition"]);
+    expect(undone.deltas.map((delta) => delta.type)).toEqual([
+      "transition",
+      "transition",
+      "update",
+    ]);
 
     const reset = session.reset()!;
     expect(reset.after).toEqual(session.initial);
