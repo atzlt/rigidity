@@ -75,6 +75,7 @@ async function bootEditor(): Promise<void> {
     format: pushFormat,
     initialText: starterLevelText,
     storageKey: "rigidity:minimal:draft",
+    container: mount,
   });
 }
 

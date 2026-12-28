@@ -39,6 +39,7 @@ async function boot(): Promise<void> {
       format: pushFormat,
       initialText: starterLevelText,
       storageKey: "push-puzzle:draft",
+      container: document.getElementById("app")!,
     });
     return;
   }
@@ -54,7 +55,7 @@ async function boot(): Promise<void> {
 void boot();
 ```
 
-We just added a route to our own game. Without `?editor` in the address, `boot` runs the normal game. With `?editor`, it opens the workbench instead. We load the editor with a dynamic `import("rigidity/editor")` so that CodeMirror—the text editor library—is downloaded only when someone opens the editor. Players who only want to play never pay for its download size.
+We just added a route to our own game. Without `?editor` in the address, `boot` runs the normal game. With `?editor`, it opens the workbench inside `#app`, the same area the canvas would otherwise fill. We load the editor with a dynamic `import("rigidity/editor")` so that CodeMirror—the text editor library—is downloaded only when someone opens the editor. Players who only want to play never pay for its download size.
 
 The `storageKey` option saves our draft in the browser’s `localStorage`. If we omit it, drafts are not saved between visits, which is fine for a throwaway editor.
 
@@ -65,7 +66,7 @@ One last thing: the workbench deliberately does not impose its own appearance. I
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
 }
 .rigidity-workbench [hidden] {
   display: none;
@@ -90,6 +91,9 @@ One last thing: the workbench deliberately does not impose its own appearance. I
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+.rigidity-workbench__code .cm-editor {
+  height: 100%;
 }
 .rigidity-workbench__status {
   min-height: 18px;

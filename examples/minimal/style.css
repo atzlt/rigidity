@@ -123,6 +123,10 @@ body {
   overflow: hidden;
 }
 
+.rigidity-workbench__code .cm-editor {
+  height: 100%;
+}
+
 .rigidity-workbench__status {
   padding: 5px 12px;
   background: #0e1728;
