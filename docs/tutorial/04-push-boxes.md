@@ -1,8 +1,6 @@
 # 4. Push boxes
 
-A box occupies a cell like the player. Moving into a box is legal only when the cell behind it is free; both entities then move in the same turn. Validate every condition before mutating so rejection stays clean.
-
-Replace `src/rules.ts` with the push version:
+Walking into a box should push it one cell farther, as long as nothing blocks it. Replace `src/rules.ts` with:
 
 ```ts
 import {
@@ -48,8 +46,8 @@ export const pushRules = defineRules<PushState, Direction>({
 });
 ```
 
-The target cell is validated first. If a box is there, its destination is validated too: walls and a second box both reject the whole move with `null`. Only then are box and player mutated.
+The order of checks matters. First the player checks the cell in front. If a box is there, the cell behind the box is checked as well. A wall or a second box returns `null`, which rejects the whole move before changing anything—no half-completed push.
 
-Delta order is animation order: player moves first, pushed box moves second.
+Once everything is clear, both positions move in the draft. The deltas list forms an animation script: first the player's slide, then the box's push. Changing that order would make the box appear to move before the player pushes it.
 
-Try a single-row map `#@$$GG#`. Pushing right cannot move because two boxes cannot stack.
+Try this: create a one-row level `#@$$GG#`. Walking right should do nothing, because the first box has another box behind it.

@@ -1,10 +1,6 @@
 # 3. Move the player
 
-Rules are a pure two-function object: `step(draft, action)` decides what one action changes, and `isSolved(state)` decides whether the level is complete. Rules never touch Pixi.
-
-`step` receives a mutable clone of current state. Returning `null` rejects the action and discards the draft. Returning an array of deltas commits the draft; the deltas describe how the state changed so presentation can animate it.
-
-Create `src/rules.ts`:
+An arrow key will ask the game to move the player one cell. Create `src/rules.ts` to describe that turn:
 
 ```ts
 import { defineRules, entityById, isWalkable, stepPos, type Direction } from "rigidity/core";
@@ -28,8 +24,10 @@ export const pushRules = defineRules<PushState, Direction>({
 });
 ```
 
-`defineRules<PushState, Direction>` fixes two types: state is `PushState`, action is `Direction` (`"up" | "down" | "left" | "right"`). `step` receives a checked direction; there is no runtime direction guard.
+`defineRules<PushState, Direction>` labels the rules with their state type and action type. `Direction` is `"up" | "down" | "left" | "right"`, so `step` receives a checked direction—no string parsing is needed.
 
-The `transition` delta carries the entity id and new cell. The runtime can animate that movement, but the rule itself only updates state.
+`step` receives a mutable copy of the current state. Returning `null` rejects the action, and the session throws the copy away: nothing changed, nothing animates. Returning an array accepts it. Here the rule moves the player in the draft, then returns a `transition` delta saying which entity moved and where. The delta lets the presentation animate the change; the rules themselves never touch Pixi.
 
-Reject upward moves with `if (direction === "up") return null;` and remove it after testing.
+`isSolved` returns `false` for now because there is no win rule yet.
+
+Try this: add `if (direction === "up") return null;` as the first line of `step`. Moves upward are now rejected before the player moves. Remove the line afterward.

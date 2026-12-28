@@ -1,10 +1,8 @@
 # 6. Put the board on screen
 
-Rules work in cells; the screen works in pixels. A `Presentation` connects them: it maps each entity type to a visual, maps keyboard keys to typed actions, and supplies projection, layers, animator, and lifecycle. Most of those have working defaults.
-
 ## Describe how entities look
 
-Create `src/presentation.ts` with sprite visuals first:
+Create `src/presentation.ts` with visuals for the three entity types:
 
 ```ts
 import { Texture } from "pixi.js";
@@ -37,11 +35,13 @@ export const pushPresentation: Presentation<PushState, Direction> = {
 };
 ```
 
-`entityVisuals` keys match logical entity `type`. A sprite spec draws a tinted `Texture.WHITE`: `size` is a fraction of the projected cell, `tint` colors it, and `order` breaks overlap ties within a row (goals behind boxes behind player). An entity type without a visual draws nothing.
+Each key in `entityVisuals` matches an entity `type` from state, and tells the renderer what that entity looks like. `Texture.WHITE` is a reusable white square; `tint` colors it, `size` is a fraction of the cell, and `alpha` makes goals subtler. `order` settles overlaps in the same row: goals draw behind boxes, and boxes behind the player, so a player standing on a goal stays visible.
+
+An entity type without an entry draws nothing. The framework does not invent placeholder art.
 
 ## Connect keys to actions
 
-Keyboard input is explicit and typed, so add `input` to the same object:
+Add `input` to the same presentation object:
 
 ```ts
   input: {
@@ -65,7 +65,7 @@ Keyboard input is explicit and typed, so add `input` to the same object:
   },
 ```
 
-Every key value must be a `Direction`. Undo, reset, and quit bindings are optional lists; omitted keys do nothing.
+Every key maps to a `Direction` action, checked by TypeScript. Undo, reset, and quit are optional key lists. There are no implicit bindings; a key only works if it appears here or in these lists.
 
 ## Mount the game
 
@@ -93,14 +93,10 @@ void play(game, parseLevel(starterLevelText), {
 });
 ```
 
-A `Game` pairs rules with presentation. `play` creates the Pixi `Application`, creates a session from `game.rules` and the initial state, mounts a runtime, and returns a handle. The host supplies the container, resize target, and canvas background.
+`game` joins the logical rules with the visual presentation. `play` does the plumbing: it creates a Pixi `Application`, a session for the initial state, and a runtime that reconciles visuals, input, and animation. The host supplies the page elements and canvas background.
 
-Defaults fill the visual gaps:
+Nothing in the presentation specified cell size, floor drawing, or movement animation. Defaults handle those: projection fits the map into the viewport, layers draw a board then an entity layer, and the default animator slides moved hosts between cells.
 
-- `projection` fits and centers the map in the viewport.
-- `layers` draws `boardLayer()` then `entityLayer()`.
-- `animator` moves hosts between projected cells and fades spawns/despawns.
+Run the page and press arrows or WASD. `z` undoes, `r` resets, `q` quits. Moves wait while a transition runs; undo, reset, and quit still work and interrupt the animation.
 
-Press arrows or WASD. `z` undoes, `r` resets, `q` quits. The runtime rejects moves while an animation runs or the level is solved; undo, reset, and quit stay available and cancel active animation.
-
-Change the box `order` to `0.5` and tint to green to see how ordering separates overlapping entities.
+Try this: push the player onto a goal, then change `player`'s `order` to `-1`. The goal should now cover the player because it draws later in the row. Restore `order: 2`.

@@ -1,8 +1,6 @@
 # 10. Edit levels in the browser
 
-Editing a level is a loop: text -> `parseLevel` -> state -> `play`. A workbench wraps a CodeMirror editor around that loop. It needs only the complete `Game` and the parser; visual animations come from the game's presentation lifecycle, and the host owns all CSS.
-
-Move the shared game into `src/game.ts`:
+Open the level text in an editor and run the parsed result without rebuilding. First move the shared game into `src/game.ts`:
 
 ```ts
 import type { Direction } from "rigidity/core";

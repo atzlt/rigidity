@@ -1,8 +1,6 @@
 # 8. Update the HUD with hooks
 
-The `#status` element belongs to the page, not game state. Runtime hooks inform the host when actions, solve, quit, and teardown happen. Board-level visual sequences such as entrance, win, and exit animations belong in `Presentation.lifecycle`, so every host (scene or workbench) can reuse them.
-
-Define hooks in `src/main.ts`:
+The status line is host DOM, not game state. Update it when gameplay starts, moves, solves, quits, or closes using runtime hooks in `src/main.ts`:
 
 ```ts
 import type { GameHooks } from "rigidity/pixi";
@@ -14,7 +12,7 @@ const hooks: GameHooks<PushState, Direction> = {
     status.textContent = playingText;
   },
   transition(_transition, { session }) {
-    status.textContent = session.status === "solved" ? "Solved! R resets · Z undoes" : playingText;
+    if (session.status === "unsolved") status.textContent = playingText;
   },
   solved() {
     status.textContent = "Solved! R resets · Z undoes";
@@ -39,17 +37,16 @@ void play(game, parseLevel(starterLevelText), {
 });
 ```
 
-Hook order:
+The order explains why the messages land at the right moment:
 
-- `start`: after the scene mounts and presentation `enter` finishes, before input unlocks.
-- `transition`: after animation and finalize for every step, undo, and reset.
-- `solved`: only for a `step` that leaves the session solved; runs after `transition` and after `presentation.lifecycle.solved`.
-- `quit`: when quit is requested, alongside presentation `leave`, before teardown.
-- `closed`: after visuals/layers are destroyed.
+- `start` runs once the scene is mounted and presentation `enter` has finished, before input unlocks.
+- `transition` runs after every animation and reset. Undoing from solved back to unsolved restores the playing message here.
+- `solved` runs only for a `step` that solved the level, after `transition` and after the presentation's solved animation.
+- `quit` runs when quit is requested, before teardown; `closed` runs after visuals and layers are gone.
 
-Hooks can be async and are awaited. Errors are caught and logged with `console.error`; the pipeline and teardown continue.
+Hooks can be async; the runtime waits for them. Errors are logged with `console.error` and do not stop later stages.
 
-Add a `lifecycle` field alongside the existing presentation fields when board-level visual transitions should be shared:
+Animated board transitions belong in `Presentation.lifecycle`, so all hosts share them:
 
 ```ts
 lifecycle: {
@@ -65,7 +62,9 @@ lifecycle: {
 },
 ```
 
-Make `transition` async to see input locking:
+Add this field to `pushPresentation` alongside `entityVisuals` and `input`.
+
+Try this: make `transition` async and wait 300 ms:
 
 ```ts
 async transition() {
@@ -73,4 +72,4 @@ async transition() {
 }
 ```
 
-Moves wait for 300 ms; undo and reset still interrupt. Log inside `solved` after solving to confirm the order.
+Moves wait for the delay, while undo and reset still interrupt.

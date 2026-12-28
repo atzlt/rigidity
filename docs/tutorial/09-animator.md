@@ -1,6 +1,6 @@
 # 9. Add a bump animation
 
-Deltas are the presentation contract from rules. `transition` moves entities; add a visual-only `bump` delta without touching state. The default animator has a motion per delta type. Registering `bump` gives that tag a timeline action; registering `transition`, `spawn`, or `despawn` replaces its built-in motion.
+Moved entities should briefly pulse so each turn feels responsive. The rules already emit `transition` deltas for movement. Add a second, purely visual delta named `bump`; state stays unchanged.
 
 In `src/rules.ts`, add a bump after the player's move delta:
 
@@ -11,14 +11,14 @@ const deltas: Delta[] = [
 ];
 ```
 
-When a box moves, append its bump after its move delta:
+For a pushed box, append its bump after its move:
 
 ```ts
 deltas.push({ type: "transition", id: box.id, to: { pos: beyond } });
 deltas.push({ type: "bump", id: box.id });
 ```
 
-The bump is plain data; state and rules don't need visual fields.
+Deltas are plain data. The bump does not need any state field or rule logic; it only tells presentation “this entity got bumped”.
 
 Create `src/animator.ts`:
 
@@ -52,13 +52,12 @@ const bump: Motion<PushState, Direction> = (delta, api) => {
 pushAnimator.register("bump", bump);
 ```
 
-`createDefaultAnimator` handles `transition`, `spawn`, and `despawn` using the configured timing. `register("bump", bump)` adds a motion to the same paused GSAP timeline. A motion receives the delta and `api`:
+`createDefaultAnimator` already handles `transition`, `spawn`, and `despawn` with the configured timing. `register("bump", bump)` adds one more motion for the `bump` delta type; registering `transition`, `spawn`, or `despawn` would replace those built-ins.
 
-- `api.entity(id)` returns the live `{ host, visual }` handle, including entities pending removal.
-- `visualContent(handle.visual)` picks the visual's transform node (`content ?? root`).
-- `api.timeline` accepts normal GSAP tweens; the final `0` starts the bump at time zero alongside movement.
-- Motions run synchronously in delta order. Without a position argument a tween appends to the timeline end.
+The motion receives the delta and `api`. `api.entity(id)` finds the moving entity's live `{ host, visual }` handle. `visualContent(handle.visual)` returns the visual's main transform node—for the box, its `root` `Graphics`. `api.timeline.to(...)` adds a GSAP scale-up/scale-back tween to the same paused timeline used for movement. The final `0` starts the bump at time zero, alongside the slide.
 
-In `src/presentation.ts`, import `pushAnimator` and set `animator: pushAnimator`. Press a move key; player and pushed boxes pulse quickly, then settle at scale `1` because finalize calls `update`.
+In `src/presentation.ts`, import `pushAnimator` and add `animator: pushAnimator` to the presentation object. Moving or pushing now pulses both affected entities.
 
-Try changing duration to `0.4`, scale to `1.4`, and timeline position from `0` to `"<"`. Remove `root.scale.set(1)` from `createBoxVisual`'s `update` and remove `yoyo`/`repeat`, leaving scale `1.2`: boxes stay enlarged after pushing until the reset line is restored.
+`update` calls `root.scale.set(1)`, so each pulse settles at normal size and interrupted animations still end at canonical scale.
+
+Try this: change duration to `0.4`, scale to `1.4`, and timeline position from `0` to `"<"` to compare timing. Then remove `root.scale.set(1)` from `createBoxVisual`'s `update` and remove `yoyo`/`repeat`, leaving scale `1.2`. Repeated pushes leave boxes enlarged until finalize can no longer restore them; put the reset line back.

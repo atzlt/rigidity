@@ -1,6 +1,6 @@
 # 1. Create a Vite project
 
-A Rigidity game is a browser app with three layers: your page, the canvas that draws the board, and the game logic that decides turns. Rigidity connects them to your rules. Vite compiles TypeScript and serves the page during development.
+A Rigidity game is a browser app with three layers: your page, the canvas that draws the board, and the game logic that decides turns. Rigidity is responsible of connecting the three layers.
 
 Create a `push-puzzle` folder with this `package.json`:
 
@@ -26,6 +26,8 @@ Create a `push-puzzle` folder with this `package.json`:
 }
 ```
 
+`pixi.js` is for rendering, and `gsap` for tweening and animations. `vite` and `typescript` are required development tools.
+
 Install:
 
 ```bash
@@ -33,7 +35,7 @@ cd push-puzzle
 npm install
 ```
 
-Add `tsconfig.json`:
+TypeScript checks the project and lets imports use package names such as `rigidity/core`. Add `tsconfig.json`:
 
 ```json
 {
@@ -51,7 +53,7 @@ Add `tsconfig.json`:
 }
 ```
 
-Create `index.html` to hold our app and a status bar:
+Create `index.html` to hold the canvas and a status line. `#app` fills the window so the Pixi canvas has a size to mount into; `#status` stays outside the canvas for HUD text:
 
 ```html
 <!doctype html>

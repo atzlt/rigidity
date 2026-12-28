@@ -1,8 +1,6 @@
 # 2. Turn a map into state
 
-Rules operate on plain game state, not strings. A level state stores the walkable grid, the entities living on it, and a reference to the player. Text parsing happens once at the boundary and produces this state.
-
-Create `src/level.ts`:
+The first step would be to parse a textual presentation of a level into a structural state that programs can operate on. Create `src/level.ts`:
 
 ```ts
 import { Point } from "pixi.js";
@@ -20,18 +18,18 @@ export const starterLevelText = `######
 `;
 ```
 
-`map` is a `boolean[][]` where `true` means walkable. `entities` holds plain objects `{ id, type, pos }`. `pos` is a `Point` with integer cell coordinates—not screen pixels. `playerId` lets rules find the player without assuming a fixed entity index.
+State is the board in a form code can inspect and change. `map` records which cells are walkable, `entities` lists what is sitting on the board, and `playerId` points at the player entity. Positions are cell coordinates such as `new Point(2, 1)`, not pixels: the same state can later be drawn at any size.
 
-Map symbols:
+The map text uses simple symbols:
 
 - `#` wall, `.` floor
 - `@` player, `+` player on a goal
 - `$` box, `*` box on a goal
 - `G` goal
 
-Each character becomes map data and, for non-wall tiles, one or more entities. `addEntity` assigns stable ids; combined tiles such as `*` produce both a goal and a box at the same cell.
+A tile can represent two things at once. `*` is a box standing on a goal, so that one character adds both a box entity and a goal entity. `addEntity` gives each entity a unique id. Those ids are how the rest of the game talks about the same thing: a rule emits “entity 3 moved to (3, 1)”, and the presentation knows which drawing to move.
 
-Add the tile helper:
+Add a helper for one tile:
 
 ```ts
 function addTile(state: PushState, ch: string, x: number, y: number): void {
@@ -49,7 +47,9 @@ function addTile(state: PushState, ch: string, x: number, y: number): void {
 }
 ```
 
-Then the parser reads rows, builds the boolean map, and delegates entity creation:
+`addTile` creates the entities a character implies. A `+` still creates a goal and a player, and a `*` creates both a box and a goal.
+
+The parser scans the text row by row:
 
 ```ts
 export function parseLevel(text: string): PushState {
@@ -75,6 +75,6 @@ export function parseLevel(text: string): PushState {
 }
 ```
 
-`parseLevel(starterLevelText)` produces one player, two boxes, and two goals. Rules never see the text or parser.
+Walls become `false` in `map`, walkable cells become `true`, and walkable tiles also create their entities. Invalid text fails immediately with a useful message.
 
-Change one `G` to `*`: that cell now produces a goal and a box.
+Try this: change one `G` in `starterLevelText` to `*`, then trace `addTile`. That single character now creates a goal and a box on the same cell.
