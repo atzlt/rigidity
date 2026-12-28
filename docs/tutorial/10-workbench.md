@@ -1,6 +1,8 @@
 # 10. Edit levels in the browser
 
-We can edit level text in the browser and run the result without rebuilding. First, let's move the shared game into `src/game.ts`:
+Right now, changing the level means editing a string in our source code and reloading the page. That is fine for development, but it is slow when we want to try ten different box arrangements in a minute. Imagine having a text editor right in the browser: type a new level, press Play, and immediately try it.
+
+Rigidity’s optional workbench does exactly that. It is not a different game or a separate set of rules—it wraps a CodeMirror editor around the same game we already built. When we press Play, it parses our text with our parser and runs the same rules and presentation that `play` uses. That is why we first move our game definition into a shared file, `src/game.ts`:
 
 ```ts
 import type { Direction } from "rigidity/core";
@@ -14,9 +16,9 @@ export const game: Game<PushState, Direction> = {
 };
 ```
 
-Both `play` and `mountWorkbench` use this one object, so our rules, presentation, input, animator, and lifecycle stay identical in both modes.
+Now both the normal game and the workbench have one `Game` to use. If we later change a rule, a visual, or an animation, both modes get the change automatically. We cannot accidentally have the editor run an older version of the game.
 
-Let's expose the parser as a format object in `src/level.ts`:
+The workbench also needs to know how to turn text into a state. Our parser already does that, so we give it a small format object in `src/level.ts`:
 
 ```ts
 export const pushFormat = {
@@ -24,9 +26,9 @@ export const pushFormat = {
 };
 ```
 
-The workbench needs a `parse` function that turns text into state. It calls ours before starting the game; parse errors appear in the editor status bar.
+When we press Play in the workbench, it calls `format.parse(text)`. If the parser throws an error, the workbench shows that message in its status bar and leaves our text open so we can fix the typo.
 
-In `src/main.ts`, let's import `game` from `./game` and `pushFormat` from `./level`, remove the local `game` constant, and replace the final `play` call with:
+Now let’s update `src/main.ts`. We import `game` from `./game` and `pushFormat` from `./level`, remove the local `game` constant, and replace the final `play` call with:
 
 ```ts
 async function boot(): Promise<void> {
@@ -52,23 +54,11 @@ async function boot(): Promise<void> {
 void boot();
 ```
 
-We use a dynamic `import("rigidity/editor")` so CodeMirror is loaded only when someone opens the editor, keeping it out of the initial game bundle. `storageKey` saves drafts in `localStorage`; if we omit it, drafts are not saved.
+We just added a route to our own game. Without `?editor` in the address, `boot` runs the normal game. With `?editor`, it opens the workbench instead. We load the editor with a dynamic `import("rigidity/editor")` so that CodeMirror—the text editor library—is downloaded only when someone opens the editor. Players who only want to play never pay for its download size.
 
-The workbench brings no styles and no title. Instead, it gives us these class names to style from our page stylesheet:
+The `storageKey` option saves our draft in the browser’s `localStorage`. If we omit it, drafts are not saved between visits, which is fine for a throwaway editor.
 
-```text
-.rigidity-workbench
-.rigidity-workbench__editor
-.rigidity-workbench__toolbar
-.rigidity-workbench__hint
-.rigidity-workbench__play
-.rigidity-workbench__code
-.rigidity-workbench__status
-.rigidity-workbench__play-host
-.rigidity-workbench__back
-```
-
-Let's add minimal layout styles to `<style>` in `index.html`:
+One last thing: the workbench deliberately does not impose its own appearance. It produces plain HTML with meaningful class names—one for the editor pane, toolbar, Play button, code area, status line, game area, and Back button—and leaves the styling to our page. That means our site’s own colors and layout can take over. Let’s add a small block of styles to `<style>` in `index.html` so the pieces arrange themselves sensibly:
 
 ```css
 .rigidity-workbench {
@@ -117,6 +107,6 @@ Let's add minimal layout styles to `<style>` in `index.html`:
 }
 ```
 
-Let's open `http://localhost:5173/?editor`. `Ctrl-/` or **Play** runs the parsed level in the game area. `q` or **Back to editor** returns to the editor with our draft intact.
+Let’s open `http://localhost:5173/?editor`. We should see our level text in the editor, a hint for `Ctrl-/`, and a Play button. Pressing `Ctrl-/` or clicking **Play** starts the game in the large area below the toolbar, and pressing `q` or clicking **Back to editor** brings back our text intact.
 
-Let's replace a tile with `X` and press **Play**: the status bar reports the line, column, and unknown character. We can add a second `@` and press **Play** to see `Level has two players`. Reloading the page should restore our draft from `localStorage`.
+There is a satisfying experiment we can run to see the parser’s error handling. We replace a tile with `X` and press **Play**: the status bar reports the exact line, column, and unknown character. We can add a second `@` and press **Play** to see that the level has two players. If we reload the page without changing anything, our saved draft should come back. The editor and the game are separate pieces, but they share the same parser and `Game` object.

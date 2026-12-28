@@ -1,6 +1,6 @@
 # 4. Push boxes
 
-We want the box to move ahead when the player walks into it, as long as there is room. Let's replace `src/rules.ts` with:
+Suppose the player walks into a box. If our rule simply moved the player, the player and the box would end up in the same cell, which is clearly wrong. What should happen instead? The box should move one cell farther ahead, but only if there is room for it. Let’s teach the rule that idea by replacing `src/rules.ts` with this version:
 
 ```ts
 import {
@@ -46,13 +46,12 @@ export const pushRules = defineRules<PushState, Direction>({
 });
 ```
 
-We need to answer two questions before anything changes:
+Let’s think through the questions this rule asks before anything moves. First, is the cell in front of the player a wall? If yes, the move cannot happen. Next, is there a box in that cell? If there is no box, the player can simply walk. If there is a box, one more question matters: is the cell behind the box free? A wall or a second box makes the push impossible.
 
-1. Is the cell in front of the player a wall? If so, we reject the move.
-2. If there is a box there, is the cell behind that box free? A wall or another box means we cannot push, so we reject the move.
+Only when every check passes do we change the state. We move the box first in our code, then the player. The order of those two assignments does not matter for the final result, because both happen inside the same draft and we return only after deciding the whole push is legal.
 
-When we reject a move, we return `null`, which tells Rigidity to throw away the whole draft. The player does not move, the box does not move, and no animation plays. Only after every check passes do we change the box and player positions.
+The order of **deltas**, however, does matter. Deltas are the animation script. We describe the player’s slide first and the pushed box’s slide second, so when the move plays, the player leads and the box follows. If we reversed them, the box would seem to slide away before the player touched it.
 
-Rigidity plays the deltas in order. We return the player's move first and the box's move second, so the animation shows the player leading the push and the box moving ahead. Reversing that order would make the box seem to slide before the player reaches it.
+There is also a reason we validate before mutating. If a push is blocked, returning `null` tells Rigidity to throw the draft away, so no half-finished push can leak into the real state. Even though the draft would protect us, checking first keeps the rule easy to read: we decide whether the move is legal, then we carry it out.
 
-Let's try a one-row level like `#@$$GG#`. Walking right is refused because the first box has a second box behind it.
+Let’s test this reasoning with a narrow level: `#@$$GG#`. If the player walks right, the first box has another box immediately behind it, so the push must be refused. Nothing should move.

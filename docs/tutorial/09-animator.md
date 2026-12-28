@@ -1,10 +1,10 @@
 # 9. Add a bump animation
 
-We want a quick pulse whenever something moves, so each turn feels finished. Our rules already send a `transition` delta for the slide. Let's add a second delta named `bump` for the pulse.
+Moving pieces work, but each turn could feel a little more alive. We want a quick pulse whenever something moves. How do we tell the presentation to do that?
 
-A delta is a small message from our rules to the presentation. `transition` says “this piece moved to this cell”; `bump` says “this piece was bumped.” Deltas are plain data and do not change the puzzle state. The presentation decides what each delta looks like.
+We already have a channel for talking from rules to presentation: **deltas**. When the player moves, our rule returns a `transition` delta, and the default animator uses it to slide the visual. Let’s add a second delta named `bump` for the pulse. A delta is just a small message—its `type` says what happened, and fields like `id` say which entity it concerns. The rules decide _that_ a piece moved; the presentation decides what that looks like.
 
-In `src/rules.ts`, let's add a bump after the player's move delta:
+In `src/rules.ts`, we add a bump right after the player’s move delta:
 
 ```ts
 const deltas: Delta[] = [
@@ -13,16 +13,16 @@ const deltas: Delta[] = [
 ];
 ```
 
-When we push a box, we append its bump after its move:
+When a box is pushed, we append its bump after its move:
 
 ```ts
 deltas.push({ type: "transition", id: box.id, to: { pos: beyond } });
 deltas.push({ type: "bump", id: box.id });
 ```
 
-The `bump` delta still names the entity by id, so the presentation knows which piece to animate.
+Why put a visual effect in the rules at all? Because the rule is the part that knows a box was pushed. Adding `bump` there lets the rule report the event without deciding how a bump looks. Later we could make a bump flash, shake, or play a sound by changing only the presentation.
 
-Let's create `src/animator.ts`:
+Now we need to teach Rigidity what `bump` means. The default animator already understands `transition`, `spawn`, and `despawn`, but it has never heard of `bump`. We can register a new **motion** for it. Let’s create `src/animator.ts`:
 
 ```ts
 import type { Direction } from "rigidity/core";
@@ -54,16 +54,16 @@ const bump: Motion<PushState, Direction> = (delta, api) => {
 pushAnimator.register("bump", bump);
 ```
 
-The default animator already handles `transition` (move), `spawn` (appear), and `despawn` (disappear), using the timing above. With `register("bump", bump)` we teach it what a `bump` delta should look like. If we registered `"transition"`, `"spawn"`, or `"despawn"` instead, we would replace one of its built-in effects.
+`createDefaultAnimator` gives us an animator that already knows how to move pieces, fade new ones in, and fade removed ones out using the timing we chose. `pushAnimator.register("bump", bump)` adds one more reaction: whenever a delta with type `"bump"` appears, run our `bump` function. If we registered `"transition"`, `"spawn"`, or `"despawn"` instead, we would replace one of the built-in reactions.
 
-Inside the `bump` function, we use:
+Inside `bump`:
 
-- `delta.id` is the entity named by the delta. `api.entity(id)` finds that piece's visual on screen, as `{ host, visual }`. The check `if (typeof delta.id !== "number") return;` protects us against unexpected delta data.
-- `visualContent(handle.visual)` gives us the object to animate: the visual's own drawing.
-- `api.timeline.to(...)` adds a GSAP animation to the same timeline that plays the slide. Scale grows to `1.12` and returns to `1` because of `yoyo` and `repeat`. The last argument, `0`, means this animation starts at the beginning of the turn, at the same time as movement.
+- `delta.id` is the entity the delta is about. `api.entity(id)` looks up that piece’s visual on screen. The check `if (typeof delta.id !== "number") return;` guards against malformed delta data.
+- `visualContent(handle.visual)` gives us the object to animate—the box or player drawing itself.
+- `api.timeline.to(...)` adds a GSAP animation. Scale grows to `1.12`, then `yoyo` and `repeat` bring it back to where it started. The last argument, `0`, places this animation at the very start of the turn, at the same time as the slide, because all effects in a turn share one timeline.
 
-Let's import `pushAnimator` in `src/presentation.ts` and add `animator: pushAnimator` to `pushPresentation`. Moving or pushing now slides the pieces while they pulse.
+Let’s import `pushAnimator` in `src/presentation.ts` and set `animator: pushAnimator` in `pushPresentation`. Moving or pushing now slides the pieces while they pulse.
 
-Our `update` in `createBoxVisual` sets `root.scale.set(1)` every time a turn finishes, so the pulse cannot leave a box permanently enlarged—even if the player interrupts it with undo or reset.
+Our box visual sets `root.scale.set(1)` inside `update`. Rigidity calls `update` with the current state when a turn settles, so even if an animation is interrupted by undo or reset, the box returns to its normal size. Without that reset, a stopped pulse could leave a box permanently enlarged.
 
-Let's try changing duration to `0.4`, scale to `1.4`, and timeline position from `0` to `"<"`. Then we can remove `root.scale.set(1)` from the box's `update` and remove `yoyo` and `repeat`, leaving scale `1.2`. Repeated pushes leave boxes stuck large because nothing resets their scale. Let's put the reset line back.
+Let’s play with the effect. We change the duration to `0.4`, the scale to `1.4`, and the timeline position from `0` to `"<"`. Then we can remove `root.scale.set(1)` from the box’s `update`, remove `yoyo` and `repeat`, and leave the scale at `1.2`. Pushing a few boxes leaves them too large—because nothing restores their scale anymore. When we put the reset line back, they recover.

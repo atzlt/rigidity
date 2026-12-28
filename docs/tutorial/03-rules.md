@@ -1,6 +1,6 @@
 # 3. Move the player
 
-Our state tells us where the pieces are, but it does not decide what a key press means. Rules do that. Let's create `src/rules.ts`:
+State tells us where every piece is, but it does not decide what a key press means. When a player presses an arrow key, something has to answer: “can the player move one cell in that direction?” That answer is a rule. Let’s write the first one in `src/rules.ts`:
 
 ```ts
 import { defineRules, entityById, isWalkable, stepPos, type Direction } from "rigidity/core";
@@ -24,27 +24,17 @@ export const pushRules = defineRules<PushState, Direction>({
 });
 ```
 
-We describe the rules with two types:
+We give `defineRules` two pieces of type information. `PushState` says what kind of state these rules understand, and `Direction` says what kind of actions they accept: up, down, left, or right. Because the action type is `Direction`, TypeScript will not let us dispatch `"diagonal"` by mistake. Inside `step`, we can trust that `direction` is one of the four directions without writing any checks for that.
 
-- `PushState` is the kind of board these rules work with.
-- `Direction` is the kind of action they accept: `"up" | "down" | "left" | "right"`.
+When the player takes a turn, Rigidity calls `step` with a draft copy of the state and the action for that turn. Why a draft? Imagine a move is legal at first but turns out to be impossible halfway through. Rigidity needs a way to abandon the attempt without damaging the real state. So it hands us a copy:
 
-Because our action type is `Direction`, TypeScript rejects a mistyped action such as `"diagonal"` before the game runs, and `step` can trust that `direction` is one of the four directions.
+- If we return `null`, the move is rejected. Rigidity throws the draft away, and nothing changes.
+- If we return a list of deltas, the move is accepted. Our changed draft becomes the new state.
 
-Whenever the player takes a turn, Rigidity calls our `step` function with:
+In this rule we find the player, look one cell ahead in the pressed direction, and reject the move if that cell is not walkable. If it is walkable, we update the player’s position in the draft.
 
-- a working copy of the current state, called `draft`, which we may change;
-- the action for that turn.
+The returned item is a **delta**. It is a short note describing what visibly happened: “the entity with this id moved to this new cell.” Why return a note as well as changing state? State tells us where everything is after the turn, but a delta tells the presentation what happened during the turn so it can animate the change. Our rule still knows nothing about Pixi or pixels; it just describes the move.
 
-We can answer in two ways:
+We return `false` from `isSolved` for the time being because we have not defined what winning means yet.
 
-- Return `null` to reject the turn. Nothing changes, and Rigidity throws our draft away.
-- Return a list of deltas to accept the turn. Our changed draft becomes the new state.
-
-We find the player, work out which cell lies one step in `direction`, and reject the move if that cell is not walkable. Otherwise we move the player in the draft.
-
-The item we return is a **delta**: a short note describing what visibly changed. `{ type: "transition", id: player.id, to: { pos: target } }` means “the entity with this id moved to this cell.” Rigidity reads deltas to animate the turn. Our rules only decide what happened; they do not need to know how a piece is drawn or how fast it slides.
-
-For now we return `false` from `isSolved` because we have not written a winning condition yet.
-
-Let's try putting `if (direction === "up") return null;` at the top of `step`. Moving up is now refused like a wall. Let's remove it afterward.
+Let’s check our understanding with a tiny experiment. We can add `if (direction === "up") return null;` as the first line of `step`; moving up should then be refused just like moving into a wall. We remove the line afterward.

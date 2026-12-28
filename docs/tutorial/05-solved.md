@@ -1,6 +1,6 @@
 # 5. Win when every box reaches a goal
 
-We finish a level when every box stands on a goal. Let's add `samePos` to the `rigidity/core` imports in `src/rules.ts` and replace `isSolved`:
+We need one more question answered by our rules: when is the puzzle finished? For this game, a level is complete when every box is standing on a goal. Let’s add `samePos` to the `rigidity/core` imports in `src/rules.ts`, then replace `isSolved`:
 
 ```ts
   isSolved(state) {
@@ -13,10 +13,10 @@ We finish a level when every box stands on a goal. Let's add `samePos` to the `r
   },
 ```
 
-`isSolved` looks only at the state and answers one yes/no question. First we make sure the level has at least one box and one goal; otherwise an empty board would look solved. Then we check that every box shares a cell with some goal.
+We can read the last line as a sentence: every box has some goal in the same cell. First, though, we check that the level actually contains at least one box and one goal. Without that guard, an empty board would satisfy “every box is on a goal” automatically, and an empty level would count as solved. That is not a puzzle we want to celebrate.
 
-Rigidity asks this question after every accepted move and after undo or reset. When our answer is yes, the level is solved and Rigidity refuses further moves.
+Rigidity asks `isSolved` after every accepted action and after undo or reset. Once the answer is true, further move actions are refused, because the level is finished.
 
-Rigidity gives us undo and reset without any rule code. After each accepted move, it keeps the previous state. `undo()` brings that state back and animates the change backwards; `reset()` returns to the starting state, and we can even undo that reset. Rigidity does this by comparing the old and new states.
+At this point we might wonder where our undo and reset code is. It turns out we do not need to write any! Rigidity already remembers the state after each accepted turn. When we ask for `undo`, it returns to the previous state; because it has both the old and new state, it can work out the movement and property changes and animate the game backwards. `reset` returns to the starting state in the same way, and even the reset itself can be undone. Our rules only had to describe single legal moves and completion; history comes for free from keeping states around.
 
-Let's solve the starter level with `right`, `left`, `down`, `right`.
+Let’s check the whole rule set together: solve the starter level with the moves `right`, `left`, `down`, `right`. The first move pushes the top box onto its goal, and the last move pushes the bottom box onto the other goal.

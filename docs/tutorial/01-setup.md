@@ -1,8 +1,8 @@
 # 1. Create a Vite project
 
-We are building a browser app with three layers: our page, the canvas that draws the board, and the game logic that decides turns. Rigidity connects the three layers.
+Before a single box can move, our game needs somewhere to live. A browser game has three layers: the page on screen, the canvas where Pixi draws the puzzle, and the rules that decide what each move does. Rigidity connects these three layers, so let’s set up the page and the tools around it first.
 
-Let's create a `push-puzzle` folder with this `package.json`:
+We will let Vite compile our TypeScript and serve the page while we work. We'll start a `push-puzzle` folder with this `package.json`:
 
 ```json
 {
@@ -26,16 +26,16 @@ Let's create a `push-puzzle` folder with this `package.json`:
 }
 ```
 
-We use `pixi.js` for rendering and `gsap` for tweening and animation; `vite` and `typescript` are our development tools.
+Why three runtime packages? PixiJS draws pixels; GSAP animates values over time; Rigidity defines games in between them and uses both. Vite and TypeScript are our development tools: Vite runs the browser app, and TypeScript catches mistakes before we open the page.
 
-Let's install the dependencies:
+Let’s install everything:
 
 ```bash
 cd push-puzzle
 npm install
 ```
 
-We use TypeScript to check our code, and we want imports such as `rigidity/core` to work by package name. Let's add `tsconfig.json`:
+TypeScript also needs to know how we write modern browser code and how to find packages by name. We'll give it this `tsconfig.json`:
 
 ```json
 {
@@ -53,7 +53,7 @@ We use TypeScript to check our code, and we want imports such as `rigidity/core`
 }
 ```
 
-Let's create `index.html` to hold the canvas and a status line. We give `#app` the full window size so the Pixi canvas has room to draw; `#status` sits outside the canvas for our HUD text:
+Let's create the page itself in `index.html`, with one area for the game and one for a status message:
 
 ```html
 <!doctype html>
@@ -92,16 +92,18 @@ Let's create `index.html` to hold the canvas and a status line. We give `#app` t
 </html>
 ```
 
-Let's create `src/main.ts` as our entry point:
+There is a reason for each element. `#app` fills the window because the Pixi canvas will be placed inside it—a canvas with zero size has nowhere to draw. `#status` stays outside the canvas, so our later status text can live in ordinary HTML and remain visible without getting mixed into the game drawing.
+
+Finally, the browser needs an entry point. Let's create `src/main.ts`:
 
 ```ts
 document.getElementById("status")!.textContent = "Push puzzle is loading…";
 ```
 
-For now it only writes to `#status` so we can see that the page loaded. Let's start the dev server:
+For now it only writes a message. That gives us a quick way to confirm Vite is serving the page before any game code exists. Let’s start the development server:
 
 ```bash
 npm run dev
 ```
 
-We should now see `Push puzzle is loading…` on a dark background.
+Let's open `http://localhost:5173`. We should see `Push puzzle is loading…` on the dark background. If so, our page, compiler, and dev server are ready for the game.

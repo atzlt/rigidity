@@ -1,6 +1,6 @@
 # 2. Turn a map into state
 
-Our first step is to parse a textual level into a structural state that our program can operate on. Let's create `src/level.ts`:
+A map written as text is easy for us to read, but our rules cannot move boxes around inside a string. Before we can write rules, we need a snapshot of the puzzle that code can inspect and change. So our first step is to turn the level text into a state. Let’s create `src/level.ts`:
 
 ```ts
 import { Point } from "pixi.js";
@@ -18,15 +18,15 @@ export const starterLevelText = `######
 `;
 ```
 
-We use `PushState` to describe the whole puzzle at one moment:
+We use `PushState` to describe the puzzle at one moment:
 
-- `map` tells us which cells can be walked on.
-- `entities` lists every piece on the board: the player, boxes, and goals.
-- `playerId` points to the player in that list, so our rules can find the player even after other pieces are added or removed.
+- `map` tells us which cells are walkable floor.
+- `entities` lists every piece on the board: the player, the boxes, and the goals.
+- `playerId` points to the player in that list, so rules can find the player even after other pieces are added or removed.
 
-A `Point` such as `new Point(2, 1)` is a board position: column 2, row 1, not a pixel position. Because we keep positions in board cells, we can later draw the same puzzle small, large, or anywhere on screen.
+A position such as `new Point(2, 1)` means column 2, row 1 on the board—not a position on screen. Keeping coordinates in board cells lets us draw the same level small, large, or anywhere on the page later.
 
-Each entity has a `type` (like `"box"`), a `pos`, and an `id`. Rigidity assigns the id when we add the entity. That id lets a rule say “the box with id 4 moved”, and it lets the drawing of that same box move with it, even when Rigidity copies entity objects during a turn.
+Every entity has a `type` such as `"box"`, a `pos`, and an `id`. Rigidity assigns the id when we add the entity. Why do we need it? A rule might say “move the box with id 4”, and the drawing needs to know which box that means. Even when Rigidity makes copies of entities during a turn, the id stays the same, so rules and visuals always refer to the same piece.
 
 Our map uses simple symbols:
 
@@ -35,7 +35,7 @@ Our map uses simple symbols:
 - `$` box, `*` box on a goal
 - `G` goal
 
-Some characters describe two things on one cell. `*` means a box is already standing on a goal, so that cell needs both a box and a goal. `+` similarly means the player is standing on a goal. Let's keep the job of creating entities for one character in one helper:
+A tile can describe two things at once. A `*` is a box already standing on a goal, so we need both a box entity and a goal entity at that cell. A `+` similarly means a player standing on a goal. Since several characters create several entities, it helps to keep that knowledge in one small helper:
 
 ```ts
 function addTile(state: PushState, ch: string, x: number, y: number): void {
@@ -53,9 +53,9 @@ function addTile(state: PushState, ch: string, x: number, y: number): void {
 }
 ```
 
-We use `addEntity` to append one piece and return it with a new id, and `addTile` calls it for each thing the character represents.
+`addEntity` appends one piece and gives it a fresh id. `addTile` decides which pieces a single character represents. This keeps the helper focused: it does not care about rows or text—it only knows what one tile means.
 
-We turn the text rows into the `map` and call `addTile` for every non-wall tile:
+Now we need something to read the rows. The parser below walks each line, records whether each cell is walkable, and hands non-wall characters to `addTile`:
 
 ```ts
 export function parseLevel(text: string): PushState {
@@ -81,6 +81,6 @@ export function parseLevel(text: string): PushState {
 }
 ```
 
-We turn each row into a `map` row (`false` for walls, `true` for anywhere we can stand). We keep the coordinates so an unknown character reports exactly where the typo is, and we reject a level with no player.
+We store `true` for any non-wall cell and `false` for walls, which gives `map` the row-and-column shape our rules expect. We keep the coordinates while scanning so a typo can be reported with its exact position, and at the end we make sure the level really has a player.
 
-Let's try changing one `G` in `starterLevelText` to `*`. In our finished game, that single cell will contain both a goal and a box.
+Here is a small experiment to see the parser’s idea at work: change one `G` in `starterLevelText` to `*`. When we eventually draw the game, that single cell will contain both a goal and a box, because one character asked for both pieces.

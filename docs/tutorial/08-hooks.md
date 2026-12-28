@@ -1,6 +1,8 @@
 # 8. Update the HUD with hooks
 
-The text in `#status` belongs to our page, not to the puzzle. We want it to react to game events, so Rigidity gives us **hooks**: functions our page can provide for specific moments. Let's add them in `src/main.ts`:
+Our game now moves, animates, and solves inside the canvas, but the status text above it never changes. It still shows the initial message. We want the page to announce what is happening, yet the rules and visuals should not have to know about HTML. How do we connect the two?
+
+Rigidity gives us **hooks**: functions our page can supply for specific moments in the game’s life. We can think of them as notifications. Rigidity calls the one we are interested in, passing along whatever is useful at that moment. Let’s define them in `src/main.ts`:
 
 ```ts
 import type { GameHooks } from "rigidity/pixi";
@@ -37,34 +39,34 @@ void play(game, parseLevel(starterLevelText), {
 });
 ```
 
-Here is what each hook lets us do:
+Let’s follow one level from start to finish to see when each hook runs:
 
-- `start` runs when the board is ready and input is about to turn on. Here we show the controls.
-- `transition` runs after every turn—whether the player moved, undid, or reset—and after the screen has finished animating. The `session` tells us whether the puzzle is currently solved; if an undo makes it unsolved again, we restore the instruction text.
-- `solved` runs when a move completes the puzzle. It runs after any win animation on the board, so it is the right place for our final HUD message.
-- `quit` runs when quitting begins, before the board disappears. `closed` runs afterward, when the board and visuals are gone.
+- `start` is called once, when the board is mounted and input is about to turn on. We use it to show the instructions.
+- `transition` is called after every turn—after the player moves, after an undo, and after a reset—and once the animation has finished. The hook receives the current `session`, and `session.status` tells us whether the puzzle is solved. When an undo brings us back to an unsolved state, we put the instructions back.
+- `solved` is called only when a move completes the puzzle. It runs after the board’s own win animation, so it is the right moment to change our HUD to the solved message.
+- `quit` runs when quitting begins, before the board disappears. That gives us a chance to show “Closing…”. `closed` runs afterward, when the board and its visuals are gone.
 
-Our hooks can be async. If a transition hook waits, the game waits too before accepting the next move; undo and reset can still interrupt. If a hook throws an error, Rigidity logs it to the browser console and still cleans up.
+Hooks may be asynchronous. If a transition hook takes its time, Rigidity waits for it before accepting another move, while undo and reset can still interrupt. If a hook throws an error, Rigidity logs it in the browser console and still finishes the cleanup.
 
-Animations that belong to the board itself—pieces appearing at the start, celebrating a win, sliding out on exit—go on the presentation so both the regular game and the level editor can reuse them:
+Some animation belongs to the board itself rather than the page around it: pieces appearing when the level starts, celebrating a win, or sliding away when quitting. Those animations should go on the presentation so that every way of running our game—including the level editor we will add—uses them automatically:
 
 ```ts
 lifecycle: {
   enter({ runtime }) {
-    // runs when the board appears
+    // entrance animation
   },
   async solved({ runtime }) {
-    // runs after the winning move
+    // win animation
   },
   async leave({ runtime }) {
-    // runs when quitting
+    // exit animation before teardown
   },
 },
 ```
 
-Let's add `lifecycle` to `pushPresentation` alongside `entityVisuals` and `input`. The supplied `runtime` lets our animation find an entity's drawing by its id with `runtime.entity(id)`.
+We add this `lifecycle` field to `pushPresentation` alongside `entityVisuals` and `input`. Its callbacks receive the running game as `runtime`, so we can find the visual for any entity with `runtime.entity(id)`.
 
-Let's make `transition` async and wait 300 ms:
+Let’s see the waiting behavior in action. We can make `transition` async and wait 300 ms:
 
 ```ts
 async transition() {
@@ -72,4 +74,4 @@ async transition() {
 }
 ```
 
-The player cannot make another move until the delay finishes, while undo and reset still respond immediately.
+Moves now pause briefly before the next key is accepted, while undo and reset still respond immediately.

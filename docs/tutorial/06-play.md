@@ -1,10 +1,10 @@
 # 6. Put the board on screen
 
-Our puzzle now has rules, but we cannot see it yet. Let's give Rigidity a **presentation**: the part that decides how the game looks and which keys control it.
+Our rules can move pieces inside a state, but the page still shows nothing. It is time to give the puzzle a **presentation**: the part of the game that decides how everything looks and which keys mean what. Let’s start with simple visuals and controls, and let Rigidity fill in the rest.
 
 ## Describe how pieces look
 
-Let's create `src/presentation.ts` with a visual for each entity type:
+We create `src/presentation.ts` and give each entity type a visual:
 
 ```ts
 import { Texture } from "pixi.js";
@@ -37,18 +37,17 @@ export const pushPresentation: Presentation<PushState, Direction> = {
 };
 ```
 
-`entityVisuals` connects logical entity types to drawings. A `"box"` entity gets the box visual, a `"player"` gets the player visual, and so on. For now we use tinted white squares, which are enough to see the game:
+We can think of `entityVisuals` as a lookup table for drawing. When the game needs to draw something with `type: "box"`, it looks here to find out what a box looks like. A `"player"` uses the player entry, and so on. We are using tinted white squares for our first version, which is enough to see the game working:
 
-- `size` tells us how much of a cell the square fills. Smaller goals leave room for pieces standing on them.
-- `tint` is the color.
-- `alpha` makes goals slightly transparent.
-- `order` decides what draws on top when two pieces share a cell. Goals are behind boxes, and boxes are behind the player.
+- `size` is how much of its cell the square fills. Goals are smaller so a box or player can sit on top without hiding them completely.
+- `tint` sets the color, and `alpha` makes goals slightly see-through.
+- `order` decides who is drawn on top when two pieces share a cell. Goals should sit behind boxes, and boxes behind the player, so the piece on top stays visible.
 
-If an entity type is missing from `entityVisuals`, nothing is drawn for it. Rigidity does not invent placeholder art.
+If a piece’s type is missing from this table, Rigidity simply does not draw it. It will not invent placeholder art for us.
 
 ## Connect keys to moves
 
-Rigidity does not guess keyboard bindings. Let's add an `input` section to the same object:
+Rigidity does not silently assume that arrow keys mean movement. We have to say which keys send which actions, and that is probably a good thing: it makes the controls visible in one place. Let’s add an `input` section to the same presentation object:
 
 ```ts
   input: {
@@ -72,11 +71,11 @@ Rigidity does not guess keyboard bindings. Let's add an `input` section to the s
   },
 ```
 
-Each key in `actions` is paired with one of our `Direction` values. Pressing that key asks the rules to try that direction. The `undo`, `reset`, and `quit` lists bind keys to those built-in controls. Any key we do not list does nothing.
+Every key in `actions` is paired with one of our `Direction` values. When the player presses that key, Rigidity will try to perform that direction as a turn. The `undo`, `reset`, and `quit` lists do the same for those built-in controls. If we leave a key out, it does nothing.
 
 ## Start the game
 
-Let's replace `src/main.ts`:
+We have rules and a presentation, so let’s bring them together in `src/main.ts`:
 
 ```ts
 import type { Direction } from "rigidity/core";
@@ -100,15 +99,10 @@ void play(game, parseLevel(starterLevelText), {
 });
 ```
 
-A **game** is just rules plus presentation. `play` starts it:
+A `game` is simply the two halves we have built: rules for what happens, presentation for how it looks and feels. Calling `play` brings the game to life. It creates the canvas inside `#app`, turns our starting text into a state, draws the entities using `entityVisuals`, runs turns through `pushRules`, and listens for keys using `input`. It also keeps the canvas fitted to `#app` and paints the background color we passed.
 
-- It creates the visible canvas and places it inside `#app`.
-- It turns our level text into the starting state and starts playing that level.
-- It shows entities using `entityVisuals`, listens for keys using `input`, and runs turns through `pushRules`.
-- It keeps the canvas sized to `#app` and uses `0x0b1220` as the background color.
+You may notice everything we did _not_ have to specify. We never said how many pixels a cell should be, how the floor should look, or how long a move should animate. Rigidity has sensible defaults for those: it fits the board into the available space, draws a simple floor and grid, and uses its default animator to slide pieces between cells and fade them when they appear or disappear. We will see later that any of those defaults can be replaced when we want something different.
 
-We have not said how many pixels a cell is, how the floor should look, or how pieces should slide. Rigidity fills those in with defaults: it fits the board into the available space, draws a simple floor and grid, and animates deltas. We can replace those defaults later.
+Let’s run the page. Arrows or WASD move the player, `z` undoes, `r` resets, and `q` quits. While a piece is sliding, Rigidity will not begin another move—so turns cannot overlap—but undo, reset, and quit still work and take over immediately.
 
-Let's run the page. Arrows or WASD move, `z` undoes, `r` resets, and `q` quits. While a piece is sliding, Rigidity will not start another move, so turns cannot overlap. Undo, reset, and quit still work during a slide and take over immediately.
-
-Let's push the player onto a goal, then change the player's `order` from `2` to `-1`. The goal now draws over the player instead of under them. Let's put it back to `2`.
+Let's try a small experiment about drawing order. We push the player onto a goal, then change the player’s `order` from `2` to `-1`. The goal now has the higher order, so it draws on top of the player. Changing it back to `2` makes the player reappear on top.
