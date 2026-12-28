@@ -7,6 +7,7 @@ import { Point } from "pixi.js";
 import { addEntity, type Entity, type GameState } from "rigidity/core";
 
 export interface PushState extends GameState {
+  map: boolean[][];
   entities: Entity[];
   playerId: number;
 }
@@ -24,9 +25,9 @@ We use `PushState` to describe the puzzle at one moment:
 - `entities` lists every piece on the board: the player, the boxes, and the goals.
 - `playerId` points to the player in that list, so rules can find the player even after other pieces are added or removed.
 
-A position such as `new Point(2, 1)` means column 2, row 1 on the board—not a position on screen. Keeping coordinates in board cells lets us draw the same level small, large, or anywhere on the page later.
+A position such as `new Point(2, 1)` means column 2, row 1 on the board. Keeping coordinates in board cells lets us draw the same level at any size or position later.
 
-Every entity has a `type` such as `"box"`, a `pos`, and an `id`. Rigidity assigns the id when we add the entity. Why do we need it? A rule might say “move the box with id 4”, and the drawing needs to know which box that means. Even when Rigidity makes copies of entities during a turn, the id stays the same, so rules and visuals always refer to the same piece.
+Every entity has a `type` such as `"box"`, a `pos`, and an `id`. Rigidity assigns the `id` when we add the entity. A rule might report that the box with `id = 4` moved, and the drawing needs to know which box that means. Even when Rigidity makes copies of entities during a turn, the `id` stays the same, so rules and visuals always refer to the same piece.
 
 Our map uses simple symbols:
 
@@ -35,7 +36,7 @@ Our map uses simple symbols:
 - `$` box, `*` box on a goal
 - `G` goal
 
-A tile can describe two things at once. A `*` is a box already standing on a goal, so we need both a box entity and a goal entity at that cell. A `+` similarly means a player standing on a goal. Since several characters create several entities, it helps to keep that knowledge in one small helper:
+Each non-wall character creates one or more entities. We keep that mapping in one helper:
 
 ```ts
 function addTile(state: PushState, ch: string, x: number, y: number): void {
@@ -53,7 +54,7 @@ function addTile(state: PushState, ch: string, x: number, y: number): void {
 }
 ```
 
-`addEntity` appends one piece and gives it a fresh id. `addTile` decides which pieces a single character represents. This keeps the helper focused: it does not care about rows or text—it only knows what one tile means.
+`addEntity` appends one piece and gives it a fresh `id`. `addTile` decides which pieces a single character represents. This keeps the helper focused: it does not care about rows or text—it only knows what one tile means.
 
 Now we need something to read the rows. The parser below walks each line, records whether each cell is walkable, and hands non-wall characters to `addTile`:
 
@@ -82,5 +83,3 @@ export function parseLevel(text: string): PushState {
 ```
 
 We store `true` for any non-wall cell and `false` for walls, which gives `map` the row-and-column shape our rules expect. We keep the coordinates while scanning so a typo can be reported with its exact position, and at the end we make sure the level really has a player.
-
-Here is a small experiment to see the parser’s idea at work: change one `G` in `starterLevelText` to `*`. When we eventually draw the game, that single cell will contain both a goal and a box, because one character asked for both pieces.

@@ -66,8 +66,8 @@ Key facts:
 - **`api.timeline` is shared** with built-in tweens. Use position parameters deliberately: `0` aligns with the start, `"<"` with the previous tween's start, `">"` appends after it, numeric times are absolute, and relative strings like `"-=0.05"` offset. Omitting the position appends after the current timeline end.
 - **Choose durations explicitly** for custom tweens. `api.timing` exposes the animator's configured timing if you want consistency.
 - **`api.entity(id)` returns the live handle** `{ host, visual }`, including hosts pending removal. `api.beforeEntity(id)` and `api.afterEntity(id)` return entity snapshots. Narrow `delta.id` before lookup.
-- **Automatic binding tweening still runs after your motion** for any numeric id and changed view bindings. If you manually tween a property that also has an automatic binding, you can create two conflicting tweens; disable one side. The default animator's first-wins dedupe covers its own binding pass, not tweens you add directly.
-- **Deltas without a numeric id** can still be handled. If a global motion needs an entity visual, look it up through a shared handle, the runtime passed on the animator context, or your own closure.
+- **Automatic binding tweening still runs after your motion** for any numeric `id` and changed view bindings. If you manually tween a property that also has an automatic binding, you can create two conflicting tweens; disable one side. The default animator's first-wins dedupe covers its own binding pass, not tweens you add directly.
+- **Deltas without a numeric `id`** can still be handled. If a global motion needs an entity visual, look it up through a shared handle, the runtime passed on the animator context, or your own closure.
 
 ### Using the projection and host
 

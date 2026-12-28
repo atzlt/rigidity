@@ -47,26 +47,26 @@ type DungeonEntity =
 Two constraints matter:
 
 1. **Plain data only.** No Pixi display objects, DOM nodes, class instances with behavior, functions, or closures. State must survive snapshotting and cloning; a custom `clone` can handle special cases, but plain data is the simplest contract.
-2. **Do not rely on object identity across snapshots.** `Session` clones state before each step. If your rule keeps a reference to an entity in a module variable, that reference will be stale or point at a discarded draft. Keep references in the state (for example `playerId`) and look entities up by id during `step`.
+2. **Do not rely on object identity across snapshots.** `Session` clones state before each step. If your rule keeps a reference to an entity in a module variable, that reference will be stale or point at a discarded draft. Keep references in the state (for example `playerId`) and look entities up by `id` during `step`.
 
 `pos` is technically a Pixi `Point` instance, but treat it as a value. Never mutate a `Point` that might belong to a shared initial state object or a before-state snapshot; assign a fresh `Point` when moving an entity (`entity.pos = stepPos(entity.pos, direction)` or `target.clone()`).
 
-## Creating entities and stable ids
+## Creating entities and stable `id` values
 
 The core package provides helpers for the common entity operations. They accept any object with an `entities` array, so they work with your extended state without casts.
 
-| Function                            | What it does                                          |
-| ----------------------------------- | ----------------------------------------------------- |
-| `entityById(state, id)`             | Finds an entity by id.                                |
-| `entitiesAt(state, pos)`            | Returns all entities occupying a cell.                |
-| `findEntity(state, predicate)`      | First matching entity.                                |
-| `findEntities(state, predicate)`    | All matching entities.                                |
-| `entitiesOfType(state, type)`       | Entities of a type, with the `type` field narrowed.   |
-| `addEntity(state, entityWithoutId)` | Appends a copy with the next fresh id and returns it. |
-| `removeEntity(state, id)`           | Removes and returns an entity, or `undefined`.        |
-| `nextEntityId(entities)`            | Computes a fresh id without adding an entity.         |
+| Function                            | What it does                                            |
+| ----------------------------------- | ------------------------------------------------------- |
+| `entityById(state, id)`             | Finds an entity by `id`.                                |
+| `entitiesAt(state, pos)`            | Returns all entities occupying a cell.                  |
+| `findEntity(state, predicate)`      | First matching entity.                                  |
+| `findEntities(state, predicate)`    | All matching entities.                                  |
+| `entitiesOfType(state, type)`       | Entities of a type, with the `type` field narrowed.     |
+| `addEntity(state, entityWithoutId)` | Appends a copy with the next fresh `id` and returns it. |
+| `removeEntity(state, id)`           | Removes and returns an entity, or `undefined`.          |
+| `nextEntityId(entities)`            | Computes a fresh `id` without adding an entity.         |
 
-Ids are assigned when the initial state is built. `addEntity` uses `nextEntityId`, which picks `max(id) + 1` starting from 1. Ids need to be stable and unique; the runtime matches entity visuals to entities by id on every transition. If you assign ids manually, keep the same guarantee.
+Rigidity assigns `id` values when the initial state is built. `addEntity` uses `nextEntityId`, which picks `max(id) + 1` starting from 1. Each `id` must be stable and unique; the runtime matches entity visuals to entities by `id` on every transition. If you assign `id` values manually, keep the same guarantee.
 
 ```ts
 const state: DungeonState = { map, entities: [], playerId: 0, turn: 0 };
@@ -150,7 +150,7 @@ const player = addEntity(initialState, { type: "player", pos: levelData.player.c
 initialState.playerId = player.id;
 ```
 
-Build the initial state from fresh arrays and points, add entities in a deterministic order, record any ids the rules need later, and initialize counters and flags. `createSession` snapshots that state into `session.initial` and works on a separate clone for `session.state`, so later host mutations do not affect the session. If constructing the initial state fails because of invalid semantics (a missing player, unreachable goal), throw before creating the session; callers and the workbench catch those errors and present them to the author.
+Build the initial state from fresh arrays and points, add entities in a deterministic order, record any `id` values the rules need later, and initialize counters and flags. `createSession` snapshots that state into `session.initial` and works on a separate clone for `session.state`, so later host mutations do not affect the session. If constructing the initial state fails because of invalid semantics (a missing player, unreachable goal), throw before creating the session; callers and the workbench catch those errors and present them to the author.
 
 ### `step(draft, action)`
 
@@ -258,7 +258,7 @@ expect(session.historyLength).toBe(2);
 
 Useful things to test for any rule set:
 
-- **Initial state:** expected entity count, types, positions, unique ids, map copy.
+- **Initial state:** expected entity count, types, positions, unique `id` values, map copy.
 - **Accepted actions:** after-state assertions and the ordered delta list.
 - **Rejected actions:** return `null`, state unchanged, history length unchanged.
 - **Solved detection:** still unsolved after partial progress, solved after the final action, and `dispatch` refused once solved.
@@ -270,8 +270,8 @@ For a larger test suite, build small helper initial states instead of using one 
 ## Common mistakes
 
 - **Sharing mutable data between initial states.** Build fresh map arrays and points for each initial state; `createSession` clones what it receives, but two sessions must not share nested objects that the host later mutates.
-- **Creating ids by hand and colliding.** Use `addEntity` or `nextEntityId`.
-- **Storing entity object references in module scope.** They point at old snapshots after the first dispatch. Store ids and look up entities in the draft.
+- **Creating `id` values by hand and colliding.** Use `addEntity` or `nextEntityId`.
+- **Storing entity object references in module scope.** They point at old snapshots after the first dispatch. Store `id` values and look up entities in the draft.
 - **Doing rendering work in `step`.** Rules must stay headless and deterministic. Presentation belongs in entity visuals, layers, and animators.
 - **Returning deltas that do not reflect the state change.** For a `step`, the state after `step` is authoritative; if a moved entity has no matching delta, it snaps at finalize instead of animating. Emit deltas deliberately.
 - **Assuming `isSolved` only gets called after movement.** It runs after every accepted action, undo, and reset; it should not depend on a particular previous state or side effects.
@@ -279,7 +279,7 @@ For a larger test suite, build small helper initial states instead of using one 
 ## Summary
 
 - State is plain cloneable data with `map`, `entities`, and game fields.
-- Entity helpers assign and find entities by stable ids; geometry helpers keep coordinate arithmetic clear.
+- Entity helpers assign and find entities by stable `id`; geometry helpers keep coordinate arithmetic clear.
 - `Rules` has `step`, `isSolved`, and optional `clone`.
 - `step` validates, mutates the draft, and returns ordered deltas or `null`.
 - Rules are testable headlessly; deltas describe accepted effects, not just end-state diffs.

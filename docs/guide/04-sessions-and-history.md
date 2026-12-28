@@ -114,7 +114,7 @@ Undo and reset have no rule action to call, so the session constructs deltas by 
      - If `pos` differs in `x` or `y`, emit `{ type: "transition", id, to: { pos } }`.
      - Compute changed fields other than `id` and `pos` (comparing keys present on either entity object with deep equality). If any changed, emit `{ type: "update", id, changes }`, where `changes` maps each changed field to `{ before, after }`.
 2. Iterate entities in `before.entities` in their `before` order.
-   - For each id not present in `after`, emit `{ type: "despawn", id }`.
+   - For each entity whose `id` is not present in `after`, emit `{ type: "despawn", id }`.
 
 Some consequences:
 
@@ -122,7 +122,7 @@ Some consequences:
 - **Only entities are diffed into deltas.** Non-entity state fields (turn counters, global flags) appear in `before` and `after`, but not in a synthesized delta. Layers and visuals receive the full after-state, so presentation can read those fields directly at reconcile/finalize. If a custom animator needs to know about a non-entity state change, it can inspect `transition.before`/`after` itself.
 - **A single entity can contribute two deltas:** a `transition` for `pos` and then an `update` for other fields.
 - **Ordering is deterministic:** after-entity order for spawns, survivor transitions/updates; before-entity order for despawns. There is no delta for goals/non-entity ordering beyond that.
-- **Deletion and recreation are distinct.** If an entity is removed and a structurally identical entity is added with a new id in the same state change, the diff emits a `despawn` for the old id and a `spawn` for the new id; there is no update delta tying them together.
+- **Deletion and recreation are distinct.** If an entity is removed and a structurally identical entity is added with a new `id` in the same state change, the diff emits a `despawn` for the old `id` and a `spawn` for the new `id`; there is no update delta tying them together.
 - **The diff is purely state-based.** Two different step actions that reach the same before/after pair produce the same undo deltas, even if the original rule actions had different deltas. That is the tradeoff of not storing rule actions: undo animates the reverse state change, not the inverse of the original effect script.
 
 A worked example: if `before` has a player at `(3,1)` and a box at `(4,1)`, and `after` (undoing the push) has the player back at `(2,1)` and the box at `(3,1)`, then in after-entity order the box and player each emit a `transition` delta back to their previous cells. The default animator makes both slide back; an `update` delta would also be emitted for any changed extra fields on those entities.

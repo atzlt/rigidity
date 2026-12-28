@@ -44,7 +44,7 @@ Similarly, `Rules` is one `step`/`isSolved` object; splitting logic into helper 
 
 `step` receives a mutable draft of plain cloneable data and returns deltas or `null`. There is no immutable-update helper or effect monad in core. State must be cloneable so unbounded history, undo/reset, snapshots, and before/after transitions work; display objects, DOM nodes, functions, and non-cloneable resources do not belong in state. `Rules.clone` exists for special plain-data cases (custom structures, performance); presentation/runtime resources belong in visual/layer/animator closures or `VisualContext.shared` / `AnimatorContext.shared`.
 
-Entity ids are stable within a session; visuals match by id. The framework never deletes entities from state on its own in response to transitions; rules add/remove entities and the runtime creates/destroys visuals accordingly. Games with a persistent cast can keep entities and hide/restyle them in visuals.
+Entity `id` values are stable within a session; visuals match by `id`. The framework never deletes entities from state on its own in response to transitions; rules add/remove entities and the runtime creates/destroys visuals accordingly. Games with a persistent cast can keep entities and hide/restyle them in visuals.
 
 ## Two control gates and explicit input policy
 

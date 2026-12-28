@@ -51,7 +51,7 @@ Using `transition.before` and `transition.after`, the runtime matches briskly by
 - An entity only in `after` gets a new visual in a runtime host at its after-state projected pixel position.
 - An entity in both states keeps its visual/host. `visual.update(entity, after, transition)` applies after-state props, while the host **keeps its before pixel position** so the animator has a start point. Hosts are re-sorted from after state.
 - An entity only in `before` keeps its visual alive temporarily (pending removal) and is destroyed at finalize.
-- If an entity keeps its id but changes `type`, the old visual is destroyed and a new one is created from the new type definition.
+- If an entity keeps the same `id` but changes `type`, the old visual is destroyed and a new one is created from the new type definition.
 - Custom layers receive `update(afterState, transition)`.
 
 Why update visuals to after state before animating? Because a visual derives canonical appearance from `(entity, state)`: textures, tint, drawings, visibility reflect the new state immediately. Runtime hosts/hosts alpha and declared tween bindings are then driven by the animator.
@@ -136,7 +136,7 @@ Rigidity rules are ordinary TypeScript functions; a game may split them into hel
 ## Invariants and consequences
 
 - **State is plain, cloneable data.** No display objects, DOM, or functions; rules mutate drafts only.
-- **Entity ids are stable within a session.** Visuals match by id; removing and re-adding creates a new identity. Games with persistent casts hide/restyle visuals instead.
+- **Entity `id` values are stable within a session.** Visuals match by `id`; removing and re-adding creates a new identity. Games with persistent casts hide/restyle visuals instead.
 - **Projection extent follows map dimensions and viewport.** Built-in layers redraw from state; dynamic terrain is best represented as entities/visuals/layers or by remounting.
 - **Only solved or unsolved.** No loss status; failure can be host-derived/UI.
 - **History is per-session and unbounded.** Host-level progression/cross-level undo lives outside.

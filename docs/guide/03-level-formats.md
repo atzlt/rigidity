@@ -91,7 +91,7 @@ Good parser behavior:
 
 ### Building the initial state
 
-At the end of parsing, construct the `S` value directly. Use `addEntity` for stable ids, clone points or create fresh ones, and initialize game fields:
+At the end of parsing, construct the `S` value directly. Use `addEntity` for stable `id` values, clone points or create fresh ones, and initialize game fields:
 
 ```ts
 const state: PushState = { map, entities: [], playerId: 0 };
@@ -187,7 +187,7 @@ For rule tests, bypass text entirely and construct the small initial states each
 - **Mutating shared arrays or points across parses.** Build fresh `map` rows and `Point` clones per parsed state.
 - **Hard-coding block characters in rules.** The parser translates text to state; rules operate on entities and `map`, never ASCII.
 - **Unclear error messages.** `"Invalid level"` wastes time; `Line 4, column 7: unknown tile "X"` saves it.
-- **Calling `parse` with a text that produces conflicting entity ids.** Use `addEntity` or `nextEntityId` so ids are unique and stable.
+- **Calling `parse` with text that produces duplicate `id` values.** Use `addEntity` or `nextEntityId` so `id` values are unique and stable.
 
 ## Summary
 

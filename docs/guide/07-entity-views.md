@@ -215,7 +215,7 @@ Rules for bindings:
 - `map` applies to both endpoints. For explicit `transition` delta keys, the start comes from the before entity property (or `0` when absent) and the end is the delta target.
 - The binding key matches the entity property name, not the target property name.
 - `update` must derive the visual property from the same mapping so mount, reconcile, and finalize show canonical state.
-- Automatic changed-binding tweening runs for any delta naming the entity id. Explicit `transition` delta targets tween through bindings as well. See [chapter 5](./05-deltas.md) and [chapter 9](./09-animation.md).
+- Automatic changed-binding tweening runs for any delta naming the entity’s `id`. Explicit `transition` delta targets tween through bindings as well. See [chapter 5](./05-deltas.md) and [chapter 9](./09-animation.md).
 
 A common pattern keeps the mapping in one place:
 
@@ -241,7 +241,7 @@ The runtime reconciles entity visuals against the after state for every transiti
 
 At finalize, removed visuals are destroyed, every surviving host is placed at its after-state projected cell, host alpha is reset to `1`, and `visual.update(entity, after, undefined)` restores canonical visuals. Custom layers then receive `(after, undefined)`.
 
-A visual removed because its entity was removed is not updated with after-state props; its last appearance remains during despawn animation. If a visual's entity id persists but its `type` changes, the old visual's `destroy` runs and a new visual is built from the new type's definition.
+A visual removed because its entity was removed is not updated with after-state props; its last appearance remains during despawn animation. If an entity’s `id` persists but its `type` changes, the old visual's `destroy` runs and a new visual is built from the new type's definition.
 
 ## Hiding entities versus deleting them
 
@@ -251,7 +251,7 @@ For games with a fixed cast (reusable boxes, plates, doors), keep entities in st
 - custom `update` setting `root.visible = false` or drawing nothing;
 - alpha/scale derived from state.
 
-Stable ids preserve hosts and tween bindings. Add or remove entities in rules only when an entity truly exists conditionally (projectiles, collectibles), where creating/destroying a visual is desired.
+Stable `id` values preserve hosts and tween bindings. Add or remove entities in rules only when an entity truly exists conditionally (projectiles, collectibles), where creating/destroying a visual is desired.
 
 ## Interactivity
 

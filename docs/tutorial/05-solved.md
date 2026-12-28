@@ -13,7 +13,7 @@ We need one more question answered by our rules: when is the puzzle finished? Fo
   },
 ```
 
-We can read the last line as a sentence: every box has some goal in the same cell. First, though, we check that the level actually contains at least one box and one goal. Without that guard, an empty board would satisfy “every box is on a goal” automatically, and an empty level would count as solved. That is not a puzzle we want to celebrate.
+We can read the last line as a sentence: every box has some goal in the same cell. First, though, we check that the level actually contains at least one box and one goal. Without that guard, an empty level would satisfy “every box is on a goal” automatically and count as solved.
 
 Rigidity asks `isSolved` after every accepted action and after undo or reset. Once the answer is true, further move actions are refused, because the level is finished.
 

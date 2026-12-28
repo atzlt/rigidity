@@ -76,7 +76,7 @@ interface MotionContext<S, A> {
 
 ```text
 create a paused GSAP timeline with onComplete = finish
-map before/after entities by id
+map before/after entities by `id`
 create a MotionContext and one tweened-set
 for each delta in transition.deltas:
   motion = motions.get(delta.type)
@@ -111,7 +111,7 @@ These fade the **runtime host**, not the visual's own alpha. A visual can manage
 
 ### Unknown deltas
 
-A delta type with no registered motion contributes no custom timeline work. Its automatic binding pass still runs if it names an entity id. That allows a custom delta to animate changed `tween` properties without a registration.
+A delta type with no registered motion contributes no custom timeline work. Its automatic binding pass still runs if it names an entity’s `id`. That allows a custom delta to animate changed `tween` properties without a registration.
 
 ## Automatic tween bindings
 
@@ -173,7 +173,7 @@ Use it with data and registered motions for:
 - state-driven numeric visuals: `tween` bindings plus any delta naming the entity;
 - entity creation/removal: `spawn` / `despawn` deltas;
 - special entity effects: custom delta plus `animator.register`;
-- board-wide timed effects: custom delta (optionally no entity id) plus registered motion.
+- board-wide timed effects: custom delta (optionally no entity `id`) plus a registered motion.
 
 Replace with a custom animator when you need non-GSAP async work, full scheduling control, or different cancellation/promise semantics. See [chapter 10](./10-custom-animation.md).
 

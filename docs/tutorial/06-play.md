@@ -43,7 +43,7 @@ We can think of `entityVisuals` as a lookup table for drawing. When the game nee
 - `tint` sets the color, and `alpha` makes goals slightly see-through.
 - `order` decides who is drawn on top when two pieces share a cell. Goals should sit behind boxes, and boxes behind the player, so the piece on top stays visible.
 
-If a piece’s type is missing from this table, Rigidity simply does not draw it. It will not invent placeholder art for us.
+If a piece’s type is not in this table, nothing is drawn for it.
 
 ## Connect keys to moves
 

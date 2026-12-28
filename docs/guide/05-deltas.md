@@ -75,7 +75,7 @@ Rigidity's default animator and session understand these shapes:
 { type: "transition", id: number, to: Record<string, unknown> }
 ```
 
-The entity id is the target. `to` maps entity property names to target values:
+The entity’s `id` is the target. `to` maps entity property names to target values:
 
 - `to.pos` is a cell position `{ x, y }`; the default animator moves the entity's runtime host to the top-left of `projection.cellRect(x, y)` using animator `timing.move`. Placement always goes through the projection.
 - Any other numeric key in `to` is looked up in the visual's `tween` bindings and tweened from the entity's before-state property (or `0` if absent) to the provided target. The binding's `map` function, if present, converts both endpoints. If the visual has no binding for that property, the entry is ignored.
@@ -124,7 +124,7 @@ Here is a rule that surprises many newcomers: the default animator runs a change
 
 This makes custom deltas convenient: a rule can emit a custom tag for a special effect and still get state-property tweening for free, or omit custom payload entirely if only the changed entity property matters. It also means a custom effect naming an entity can unintentionally animate any changed binding on that visual; keep it in mind when designing bindings.
 
-Each `(entity id, property)` pair is tweened at most once per transition. The first delta that triggers a binding for that pair determines the tween; later deltas for the same pair are ignored. Within a single `transition` delta, explicit `to` entries are processed before the automatic binding pass, so an explicit entry claims the pair first. This prevents duplicated tweens when a rule emits several effects for one entity.
+Each `(id, property)` pair is tweened at most once per transition. The first delta that triggers a binding for that pair determines the tween; later deltas for the same pair are ignored. Within a single `transition` delta, explicit `to` entries are processed before the automatic binding pass, so an explicit entry claims the pair first. This prevents duplicated tweens when a rule emits several effects for one entity.
 
 ## Ordering
 
@@ -198,7 +198,7 @@ Hooks receive the whole transition, including `deltas`. A `transition` hook can 
 
 - Deltas are ordered plain tagged objects describing accepted effects; they are not state patches.
 - Conventional shapes are `transition`, `spawn`, `despawn`, and `update`, with guards `isTransitionDelta`/`isUpdateDelta`.
-- The default animator also auto-tweens changed visual bindings for any delta naming an entity id.
+- The default animator also auto-tweens changed visual bindings for any delta naming an entity’s `id`.
 - Ordering affects timeline composition, first-wins binding tweening, and hook/test observability.
 - Custom deltas pair with registered animator motions (or a custom animator); undo/reset deltas are state diffs.
 
