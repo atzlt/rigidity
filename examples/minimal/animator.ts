@@ -11,10 +11,11 @@ const bump: Motion<PushState, Direction> = (delta, api) => {
   const handle = api.entity(delta.id);
   if (!handle) return;
 
+  const content = visualContent(handle.visual);
   api.timeline.to(
-    visualContent(handle.visual),
+    content,
     {
-      pixi: { scale: 1.12 },
+      pixi: { scale: content.scale.x * 1.12 },
       duration: 0.08,
       yoyo: true,
       repeat: 1,

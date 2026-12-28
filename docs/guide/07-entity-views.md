@@ -97,13 +97,14 @@ const entityVisuals: Record<string, EntityVisualDefinition<MyState, MyAction>> =
           glow: { target: lamp, property: "alpha", map: (v) => 0.2 + 0.8 * v },
         },
         layout() {
-          const rect = cellRect(ctx.projection, 0, 0);
-          const w = rect.width;
-          const h = rect.height;
+          const w = ctx.projection.cellWidth;
+          const h = ctx.projection.cellHeight;
           base.clear();
           base.roundRect(w * 0.18, h * 0.3, w * 0.64, h * 0.4, 8).fill(0x334155);
           lamp.clear();
           lamp.circle(w / 2, h * 0.42, w * 0.1).fill(0xffd76d);
+          root.pivot.set(w / 2, h / 2);
+          root.position.set(w / 2, h / 2);
         },
         destroy() {
           // Remove listeners or external resources here if any.

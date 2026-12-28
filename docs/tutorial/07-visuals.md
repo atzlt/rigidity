@@ -7,7 +7,7 @@ Let’s create `src/box-visual.ts`:
 ```ts
 import { Graphics } from "pixi.js";
 import type { Direction } from "rigidity/core";
-import { cellRect, type EntityVisual, type VisualContext } from "rigidity/pixi";
+import type { EntityVisual, VisualContext } from "rigidity/pixi";
 import type { BoxEntity, PushState } from "./level";
 
 export function createBoxVisual(
@@ -28,9 +28,8 @@ export function createBoxVisual(
       },
     },
     layout() {
-      const rect = cellRect(ctx.projection, 0, 0);
-      const w = rect.width;
-      const h = rect.height;
+      const w = ctx.projection.cellWidth;
+      const h = ctx.projection.cellHeight;
       const size = w * 0.72;
 
       root.clear();
@@ -38,19 +37,22 @@ export function createBoxVisual(
         .roundRect((w - size) / 2, (h - size) / 2, size, size, w * 0.12)
         .fill(0xffffff)
         .stroke({ color: 0x0b1220, width: 2, alpha: 0.35 });
+      root.pivot.set(w / 2, h / 2);
+      root.position.set(w / 2, h / 2);
     },
   };
 }
 ```
 
-Rigidity calls `createBoxVisual` once, when the first box appears, and keeps the object we return. Here is what its parts do:
+Rigidity calls `createBoxVisual` once for each box visual it creates and keeps the returned object. Here is what its parts do:
 
 - `root` is the box’s drawing—a Pixi `Graphics` object. Rigidity places it at the box’s cell on screen and removes it when the box disappears.
-- `layout()` runs once when the visual mounts and again whenever the window size changes the cell size. We build the rounded box directly inside it using `ctx.projection` for the cell width and height. Pixi keeps displaying that stored shape on every frame without rebuilding it.
+- `layout()` runs once when the visual mounts and again whenever the window size changes the cell size. We build the rounded box directly inside it using `ctx.projection.cellWidth` and `ctx.projection.cellHeight` for the cell size. Pixi keeps displaying that stored shape on every frame without rebuilding it.
 - We set the starting tint once from `initial.glow`: green if the box begins on a goal, orange otherwise. This happens in the factory because the factory runs once; `layout()` runs again on resize, so it only rebuilds geometry and leaves the animator-controlled tint alone.
 - `order` tells Rigidity that boxes draw above goals when they share a cell.
+- Setting both `root.pivot` and `root.position` to the cell center makes animations that change `root.scale` grow from the box’s center instead of its upper-left corner.
 
-How do we know how big a cell is? `ctx` is the context Rigidity hands to the visual. Its `projection` translates between board cells and screen pixels. `cellRect(ctx.projection, 0, 0)` gives cell `(0, 0)`’s rectangle; `layout` uses its width and height, and the code automatically adapts when the window changes size.
+How do we know how big a cell is? `ctx` is the context Rigidity hands to the visual. Its `projection` translates between board cells and screen pixels, and exposes the cell’s current pixel size as `cellWidth` and `cellHeight`. The code automatically adapts when the window changes size.
 
 Let’s switch the presentation’s box entry to this factory:
 
@@ -62,7 +64,7 @@ import { createBoxVisual } from "./box-visual";
 box: { create: createBoxVisual },
 ```
 
-Move a box onto a goal and it turns green; push it off and it turns orange again. As an experiment, give goals a custom visual too: build a `Graphics` circle stroked in yellow directly in its `layout`, use `cellRect(ctx.projection, 0, 0)` for its size, and keep its `order` at `0`.
+Move a box onto a goal and it turns green; push it off and it turns orange again. As an experiment, give goals a custom visual too: build a `Graphics` circle stroked in yellow directly in its `layout`, use `ctx.projection.cellWidth` and `ctx.projection.cellHeight` for its size, and keep its `order` at `0`.
 
 ## Where does the tint animation come from?
 
@@ -80,6 +82,6 @@ tween: {
 },
 ```
 
-It tells the default animator: “when this visual’s box has a changed `glow` and a delta names its `id`, animate `root.tint` from the old mapped color to the new one.” GSAP changes the `tint` property directly while the Graphics shape stays untouched.
+It tells the default animator: “when this visual’s box has a changed `glow` and a delta names its `id`, animate `root.tint` from the old mapped color to the new one.” The default animator uses GSAP’s Pixi color support for `tint`, so the color blends smoothly through RGB instead of interpolating the packed integer. The Graphics shape stays untouched.
 
 `tween` belongs to the visual because the visual owns `root.tint`. The default animator uses it, and our own registered motions in chapter 9 will share the same animation timeline. Undo and reset also change `glow` back, producing deltas that name the box, so the tint returns automatically.

@@ -112,5 +112,3 @@ One last thing: the workbench deliberately does not impose its own appearance. I
 ```
 
 Let’s open `http://localhost:5173/?editor`. We should see our level text in the editor, a hint for `Ctrl-/`, and a Play button. Pressing `Ctrl-/` or clicking **Play** starts the game in the large area below the toolbar, and pressing `q` or clicking **Back to editor** brings back our text intact.
-
-There is a satisfying experiment we can run to see the parser’s error handling. We replace a tile with `X` and press **Play**: the status bar reports the exact line, column, and unknown character. We can add a second `@` and press **Play** to see that the level has two players. If we reload the page without changing anything, our saved draft should come back. The editor and the game are separate pieces, but they share the same parser and `Game` object.

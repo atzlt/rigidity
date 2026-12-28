@@ -38,10 +38,11 @@ const bump: Motion<PushState, Direction> = (delta, api) => {
   const handle = api.entity(delta.id);
   if (!handle) return;
 
+  const content = visualContent(handle.visual);
   api.timeline.to(
-    visualContent(handle.visual),
+    content,
     {
-      pixi: { scale: 1.12 },
+      pixi: { scale: content.scale.x * 1.12 },
       duration: 0.08,
       yoyo: true,
       repeat: 1,
@@ -59,11 +60,10 @@ pushAnimator.register("bump", bump);
 Inside `bump`:
 
 - `delta.id` is the entity the delta is about. `api.entity(id)` looks up that piece’s visual on screen. The check `if (typeof delta.id !== "number") return;` guards against malformed delta data.
-- `visualContent(handle.visual)` gives us the object to animate—the box or player drawing itself.
-- `api.timeline.to(...)` adds a GSAP animation. Scale grows to `1.12`, then `yoyo` and `repeat` bring it back to where it started. The last argument, `0`, places this animation at the very start of the turn, at the same time as the slide, because all effects in a turn share one timeline.
+- `visualContent(handle.visual)` gives us the drawing to animate. Rigidity registers GSAP’s Pixi plugin when `rigidity/pixi` is imported, so the `pixi: { ... }` properties below work without extra setup. We read the drawing’s current scale and tween to `1.12` times that value, so every piece pulses by the same proportion instead of shrinking toward an absolute scale. The box visual sets its pivot at the cell center, and sprites scale around their anchor, so the pulse grows from each piece’s center rather than its upper-left corner. `yoyo` and `repeat` bring it back to where it started. The last argument, `0`, places this animation at the very start of the turn, at the same time as the slide, because all effects in a turn share one timeline.
 
 Let’s import `pushAnimator` in `src/presentation.ts` and set `animator: pushAnimator` in `pushPresentation`. Moving or pushing now slides the pieces while they pulse.
 
 The `yoyo` and `repeat` settings make the scale return to `1` on their own. The animator owns the final state of every motion: any custom motion that changes a visual property must end at the value the next turn expects.
 
-Let’s play with the effect. We change the duration to `0.4`, the scale to `1.4`, and the timeline position from `0` to `"<"`. If we remove `yoyo` and `repeat` while leaving the scale at `1.2`, each pulse leaves the box larger until a later motion resets it. Put `yoyo` and `repeat` back and the box recovers every turn.
+We could play with the effect. We change the duration to `0.4`, the factor to `1.4`, and the timeline position from `0` to `"<"`. If we remove `yoyo` and `repeat` while leaving the factor at `1.2`, each pulse leaves the piece larger until a later motion resets it. Put `yoyo` and `repeat` back and every piece recovers each turn.

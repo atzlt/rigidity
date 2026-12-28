@@ -43,7 +43,7 @@ Let’s follow one level from start to finish to see when each hook runs:
 
 - `start` is called once, when the board is mounted and input is about to turn on. We use it to show the instructions.
 - `transition` is called after every turn—after the player moves, after an undo, and after a reset—and once the animation has finished. The hook receives the current `session`, and `session.status` tells us whether the puzzle is solved. When an undo brings us back to an unsolved state, we put the instructions back.
-- `solved` is called only when a move completes the puzzle. It runs after the board’s own win animation, so it is the right moment to change our HUD to the solved message.
+- `solved` is called only when a move completes the puzzle.
 - `quit` runs when quitting begins, before the board disappears. That gives us a chance to show “Closing…”. `closed` runs afterward, when the board and its visuals are gone.
 
 Hooks may be asynchronous. If a transition hook takes its time, Rigidity waits for it before accepting another move, while undo and reset can still interrupt. If a hook throws an error, Rigidity logs it in the browser console and still finishes the cleanup.

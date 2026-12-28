@@ -25,7 +25,7 @@ async function bootGame(): Promise<void> {
   const shell = el("div", "demo-shell");
   const header = el("header", "demo-header");
   const title = el("h1", "demo-title", "Rigidity — minimal push puzzle");
-  const hint = el("p", "demo-hint", "Arrows/WASD move · Z undo · R reset · Q back to editor");
+  const hint = el("p", "demo-hint", "Arrows/WASD move · Z undo · R reset · Q quit");
   const status = el("p", "demo-status", "Playing");
   const editLink = el("a", "demo-link", "Edit level");
   editLink.href = "?editor";

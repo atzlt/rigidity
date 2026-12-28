@@ -33,6 +33,24 @@ export interface Projection {
   readonly scaleX: number;
   /** Pixel height of one cell; negative values mirror vertically. */
   readonly scaleY: number;
+  /** Derived cell width in pixels: `Math.abs(scaleX)`. */
+  readonly cellWidth: number;
+  /** Derived cell height in pixels: `Math.abs(scaleY)`. */
+  readonly cellHeight: number;
+}
+
+/**
+ * Creates projection data with its derived `cellWidth` and `cellHeight` getters.
+ * `origin` is copied so later mutation of the argument cannot affect the projection.
+ */
+export function createProjection(origin: Offset, scaleX: number, scaleY: number): Projection {
+  const originCopy = { x: origin.x, y: origin.y };
+  const projection = { origin: originCopy, scaleX, scaleY } as Projection;
+  Object.defineProperties(projection, {
+    cellWidth: { get: () => Math.abs(scaleX) },
+    cellHeight: { get: () => Math.abs(scaleY) },
+  });
+  return projection;
 }
 
 /** Builds a projection for the current viewport and grid extent. */
@@ -65,8 +83,8 @@ export function cellRect(projection: Projection, x: number, y: number): Rect {
   return {
     x: Math.min(x0, x1),
     y: Math.min(y0, y1),
-    width: Math.abs(projection.scaleX),
-    height: Math.abs(projection.scaleY),
+    width: projection.cellWidth,
+    height: projection.cellHeight,
   };
 }
 
@@ -100,14 +118,14 @@ export function fitProjection(options: FitProjectionOptions = {}): ProjectionFac
   const padding = Math.max(0, options.padding ?? 0);
   return (layout) => {
     const cell = fittedCell(layout, padding, options.maxCellSize);
-    return {
-      origin: {
+    return createProjection(
+      {
         x: layout.viewport.x + (layout.viewport.width - layout.columns * cell) / 2,
         y: layout.viewport.y + (layout.viewport.height - layout.rows * cell) / 2,
       },
-      scaleX: cell,
-      scaleY: cell,
-    };
+      cell,
+      cell,
+    );
   };
 }
 
@@ -120,24 +138,26 @@ export function fixedProjection(options: FixedProjectionOptions): ProjectionFact
     throw new RangeError("fixedProjection requires a positive finite cellSize");
   }
   const cell = options.cellSize;
-  return (layout) => ({
-    origin: {
-      x: options.x ?? layout.viewport.x + (layout.viewport.width - layout.columns * cell) / 2,
-      y: options.y ?? layout.viewport.y + (layout.viewport.height - layout.rows * cell) / 2,
-    },
-    scaleX: cell,
-    scaleY: cell,
-  });
+  return (layout) =>
+    createProjection(
+      {
+        x: options.x ?? layout.viewport.x + (layout.viewport.width - layout.columns * cell) / 2,
+        y: options.y ?? layout.viewport.y + (layout.viewport.height - layout.rows * cell) / 2,
+      },
+      cell,
+      cell,
+    );
 }
 
 /** Translates the projection origin by a pixel offset. */
 export function translateProjection(factory: ProjectionFactory, offset: Offset): ProjectionFactory {
   return (layout) => {
     const base = factory(layout);
-    return {
-      ...base,
-      origin: { x: base.origin.x + offset.x, y: base.origin.y + offset.y },
-    };
+    return createProjection(
+      { x: base.origin.x + offset.x, y: base.origin.y + offset.y },
+      base.scaleX,
+      base.scaleY,
+    );
   };
 }
 
@@ -157,14 +177,14 @@ export function scaleProjection(
     const base = factory(layout);
     const px = pivot?.x ?? layout.viewport.x + layout.viewport.width / 2;
     const py = pivot?.y ?? layout.viewport.y + layout.viewport.height / 2;
-    return {
-      origin: {
+    return createProjection(
+      {
         x: px + (base.origin.x - px) * factor,
         y: py + (base.origin.y - py) * factor,
       },
-      scaleX: base.scaleX * factor,
-      scaleY: base.scaleY * factor,
-    };
+      base.scaleX * factor,
+      base.scaleY * factor,
+    );
   };
 }
 
@@ -181,17 +201,17 @@ export function reflectProjection(
     const base = factory(layout);
     if (axis === "x") {
       const px = pivot ?? layout.viewport.x + layout.viewport.width / 2;
-      return {
-        origin: { x: px * 2 - base.origin.x, y: base.origin.y },
-        scaleX: -base.scaleX,
-        scaleY: base.scaleY,
-      };
+      return createProjection(
+        { x: px * 2 - base.origin.x, y: base.origin.y },
+        -base.scaleX,
+        base.scaleY,
+      );
     }
     const py = pivot ?? layout.viewport.y + layout.viewport.height / 2;
-    return {
-      origin: { x: base.origin.x, y: py * 2 - base.origin.y },
-      scaleX: base.scaleX,
-      scaleY: -base.scaleY,
-    };
+    return createProjection(
+      { x: base.origin.x, y: py * 2 - base.origin.y },
+      base.scaleX,
+      -base.scaleY,
+    );
   };
 }

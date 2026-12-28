@@ -212,11 +212,17 @@ function createDefaultAnimatorInstance<S extends GameState, A>(
           (binding.target as Record<string, unknown>)[binding.property] = start;
           timeline.to(
             binding.target,
-            {
-              [binding.property]: target,
-              duration: timing.move,
-              ease: timing.ease,
-            },
+            binding.property === "tint"
+              ? {
+                  pixi: { tint: target },
+                  duration: timing.move,
+                  ease: timing.ease,
+                }
+              : {
+                  [binding.property]: target,
+                  duration: timing.move,
+                  ease: timing.ease,
+                },
             "<",
           );
         };

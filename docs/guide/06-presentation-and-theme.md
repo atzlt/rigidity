@@ -42,6 +42,8 @@ interface Projection {
   origin: Offset; // pixel position of cell boundary (0, 0)
   scaleX: number; // cell width in pixels; negative mirrors horizontally
   scaleY: number; // cell height in pixels; negative mirrors vertically
+  readonly cellWidth: number; // derived: Math.abs(scaleX)
+  readonly cellHeight: number; // derived: Math.abs(scaleY)
 }
 
 interface ProjectionLayout {
@@ -56,10 +58,11 @@ function cellRect(projection: Projection, x: number, y: number): Rect;
 function cellCenter(projection: Projection, x: number, y: number): Offset;
 ```
 
-A projection is plain data: a cell boundary `(x, y)` maps to
-`origin + (x, y) * (scaleX, scaleY)`. `cellRect` and `cellCenter` are derived
-helpers over those four numbers. Negative `scaleX`/`scaleY` mirror horizontally
-or vertically. The runtime evaluates the projection from the current viewport
+A projection is plain data created with `createProjection(origin, scaleX, scaleY)`:
+a cell boundary `(x, y)` maps to `origin + (x, y) * (scaleX, scaleY)`.
+`cellWidth` and `cellHeight` are derived getters (`Math.abs(scaleX/Y)`), and
+`cellRect`/`cellCenter` are derived helpers over the same data. Negative
+`scaleX`/`scaleY` mirror horizontally or vertically. The runtime evaluates the projection from the current viewport
 and grid extent, so it follows both the board size and map dimensions.
 
 Built-ins:

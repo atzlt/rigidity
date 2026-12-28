@@ -61,6 +61,8 @@ export interface Projection {
   readonly origin: Offset;
   readonly scaleX: number;
   readonly scaleY: number;
+  readonly cellWidth: number;
+  readonly cellHeight: number;
 }
 ```
 
@@ -69,6 +71,8 @@ export interface Projection {
 - `origin` — Stage-pixel coordinate of cell boundary `(0, 0)`.
 - `scaleX` — Pixel width of one cell; negative values mirror horizontally.
 - `scaleY` — Pixel height of one cell; negative values mirror vertically.
+- `cellWidth` — Derived cell width in pixels: `Math.abs(scaleX)`.
+- `cellHeight` — Derived cell height in pixels: `Math.abs(scaleY)`.
 
 ### ProjectionLayout
 
@@ -127,6 +131,15 @@ Returns the pixel rectangle occupied by logical cell `(x, y)`.
 
 ```ts
 function cellRect(projection: Projection, x: number, y: number): Rect;
+```
+
+### createProjection
+
+Creates projection data with its derived `cellWidth` and `cellHeight` getters.
+`origin` is copied so later mutation of the argument cannot affect the projection.
+
+```ts
+function createProjection(origin: Offset, scaleX: number, scaleY: number): Projection;
 ```
 
 ### fitProjection
