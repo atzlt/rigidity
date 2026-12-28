@@ -1,6 +1,6 @@
 import { Container, Sprite, Texture } from "pixi.js";
 import type { Entity, GameState, Transition } from "../core";
-import type { Projection } from "./projection";
+import { cellRect, type Projection } from "./projection";
 
 /** A texture instance, an asset alias, or a URL understood by Pixi's `Texture.from`. */
 export type TextureRef = Texture | string;
@@ -149,7 +149,7 @@ function createSpriteVisual<S extends GameState, A>(
   let state = ctx.state;
 
   const applyGeometry = () => {
-    const rect = ctx.projection.cellRect(0, 0);
+    const rect = cellRect(ctx.projection, 0, 0);
     const size = resolveValue(spec.size, entity, state, 1);
     const anchor = resolveValue(spec.anchor, entity, state, [0.5, 0.5] as const);
     const offset = resolveValue(spec.offset, entity, state, [0, 0] as const);

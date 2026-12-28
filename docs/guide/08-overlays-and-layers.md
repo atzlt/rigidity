@@ -40,7 +40,7 @@ The runtime calls:
 - `layout(projection)` whenever the viewport or grid extent changes, and after creation when needed. Use the projection to draw pixels at logical cell positions.
 - `destroy()` before the runtime destroys `layer.root`. Release non-container resources here.
 
-`root` is added directly to the runtime's stage root in screen coordinates. Layers must not assume a board-local coordinate system; use `ctx.projection.cellRect(x, y)` for all cell placement.
+`root` is added directly to the runtime's stage root in screen coordinates. Layers must not assume a board-local coordinate system; use `cellRect(ctx.projection, x, y)` for all cell placement.
 
 ## Built-in board layer
 
@@ -112,7 +112,7 @@ function shadeLayer(): LayerDefinition<MyState, MyAction> {
         for (let y = 0; y < state.dark.length; y++) {
           for (let x = 0; x < state.dark[y].length; x++) {
             if (!state.dark[y][x]) continue;
-            const rect = ctx.projection.cellRect(x, y);
+            const rect = cellRect(ctx.projection, x, y);
             graphics.rect(rect.x, rect.y, rect.width, rect.height);
             drew = true;
           }
@@ -149,7 +149,7 @@ The map is reset when a new runtime mounts, so separate levels/apps do not leak 
 
 ## Common mistakes
 
-- **Using fixed board pixel coordinates.** Always derive cell positions from `ctx.projection.cellRect`; a layer is in screen pixels and must respond to `layout`.
+- **Using fixed board pixel coordinates.** Always derive cell positions from `cellRect(ctx.projection, x, y)`; a layer is in screen pixels and must respond to `layout`.
 - **Assuming one entity layer.** Multiple entity layers are ordinary stack entries; use `include` predicates as a partition.
 - **Drawing a shadow/overlay through a special API.** Use a custom layer and place it in the stack where it belongs.
 - **Mutating state from a layer.** Layers read state and transitions; they do not change game state.

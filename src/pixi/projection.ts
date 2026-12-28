@@ -6,6 +6,12 @@ export interface Rect {
   height: number;
 }
 
+/** A 2D pixel offset or point. */
+export interface Offset {
+  x: number;
+  y: number;
+}
+
 /** Layout information supplied when a projection is evaluated. */
 export interface ProjectionLayout {
   /** Board area in stage-local pixels. */
@@ -16,10 +22,17 @@ export interface ProjectionLayout {
   rows: number;
 }
 
-/** Maps logical grid cells to pixel rectangles in stage coordinates. */
+/**
+ * Logical-to-screen projection data. Cell boundaries are mapped as
+ * `origin + (x, y) * (scaleX, scaleY)`. Negative scales mirror an axis.
+ */
 export interface Projection {
-  /** Returns the stage-pixel rectangle occupied by logical cell `(x, y)`. */
-  cellRect(x: number, y: number): Rect;
+  /** Stage-pixel coordinate of cell boundary `(0, 0)`. */
+  readonly origin: Offset;
+  /** Pixel width of one cell; negative values mirror horizontally. */
+  readonly scaleX: number;
+  /** Pixel height of one cell; negative values mirror vertically. */
+  readonly scaleY: number;
 }
 
 /** Builds a projection for the current viewport and grid extent. */
@@ -37,16 +50,32 @@ export interface FitProjectionOptions {
 export interface FixedProjectionOptions {
   /** Pixel size of one cell. */
   cellSize: number;
-  /** Absolute stage-pixel x for cell `(0, 0)`. Omit to center horizontally. */
+  /** Absolute stage-pixel x of cell boundary `(0, 0)`. Omit to center horizontally. */
   x?: number;
-  /** Absolute stage-pixel y for cell `(0, 0)`. Omit to center vertically. */
+  /** Absolute stage-pixel y of cell boundary `(0, 0)`. Omit to center vertically. */
   y?: number;
 }
 
-/** A 2D pixel offset. */
-export interface Offset {
-  x: number;
-  y: number;
+/** Returns the pixel rectangle occupied by logical cell `(x, y)`. */
+export function cellRect(projection: Projection, x: number, y: number): Rect {
+  const x0 = projection.origin.x + x * projection.scaleX;
+  const y0 = projection.origin.y + y * projection.scaleY;
+  const x1 = x0 + projection.scaleX;
+  const y1 = y0 + projection.scaleY;
+  return {
+    x: Math.min(x0, x1),
+    y: Math.min(y0, y1),
+    width: Math.abs(projection.scaleX),
+    height: Math.abs(projection.scaleY),
+  };
+}
+
+/** Returns the pixel center of logical cell `(x, y)`. */
+export function cellCenter(projection: Projection, x: number, y: number): Offset {
+  return {
+    x: projection.origin.x + (x + 0.5) * projection.scaleX,
+    y: projection.origin.y + (y + 0.5) * projection.scaleY,
+  };
 }
 
 function fittedCell(layout: ProjectionLayout, padding: number, maxCellSize?: number): number {
@@ -71,12 +100,13 @@ export function fitProjection(options: FitProjectionOptions = {}): ProjectionFac
   const padding = Math.max(0, options.padding ?? 0);
   return (layout) => {
     const cell = fittedCell(layout, padding, options.maxCellSize);
-    const x = layout.viewport.x + (layout.viewport.width - layout.columns * cell) / 2;
-    const y = layout.viewport.y + (layout.viewport.height - layout.rows * cell) / 2;
     return {
-      cellRect(cx, cy) {
-        return { x: x + cx * cell, y: y + cy * cell, width: cell, height: cell };
+      origin: {
+        x: layout.viewport.x + (layout.viewport.width - layout.columns * cell) / 2,
+        y: layout.viewport.y + (layout.viewport.height - layout.rows * cell) / 2,
       },
+      scaleX: cell,
+      scaleY: cell,
     };
   };
 }
@@ -90,33 +120,30 @@ export function fixedProjection(options: FixedProjectionOptions): ProjectionFact
     throw new RangeError("fixedProjection requires a positive finite cellSize");
   }
   const cell = options.cellSize;
-  return (layout) => {
-    const x = options.x ?? layout.viewport.x + (layout.viewport.width - layout.columns * cell) / 2;
-    const y = options.y ?? layout.viewport.y + (layout.viewport.height - layout.rows * cell) / 2;
-    return {
-      cellRect(cx, cy) {
-        return { x: x + cx * cell, y: y + cy * cell, width: cell, height: cell };
-      },
-    };
-  };
+  return (layout) => ({
+    origin: {
+      x: options.x ?? layout.viewport.x + (layout.viewport.width - layout.columns * cell) / 2,
+      y: options.y ?? layout.viewport.y + (layout.viewport.height - layout.rows * cell) / 2,
+    },
+    scaleX: cell,
+    scaleY: cell,
+  });
 }
 
-/** Translates every projected cell rectangle by a pixel offset. */
+/** Translates the projection origin by a pixel offset. */
 export function translateProjection(factory: ProjectionFactory, offset: Offset): ProjectionFactory {
   return (layout) => {
-    const inner = factory(layout);
+    const base = factory(layout);
     return {
-      cellRect(x, y) {
-        const rect = inner.cellRect(x, y);
-        return { ...rect, x: rect.x + offset.x, y: rect.y + offset.y };
-      },
+      ...base,
+      origin: { x: base.origin.x + offset.x, y: base.origin.y + offset.y },
     };
   };
 }
 
 /**
- * Scales every projected cell rectangle about a pivot pixel. The pivot defaults
- * to the center of the layout viewport.
+ * Scales the projection about a pixel pivot. The pivot defaults to the center
+ * of the layout viewport.
  */
 export function scaleProjection(
   factory: ProjectionFactory,
@@ -127,27 +154,23 @@ export function scaleProjection(
     throw new RangeError("scaleProjection requires a positive finite factor");
   }
   return (layout) => {
-    const inner = factory(layout);
+    const base = factory(layout);
     const px = pivot?.x ?? layout.viewport.x + layout.viewport.width / 2;
     const py = pivot?.y ?? layout.viewport.y + layout.viewport.height / 2;
     return {
-      cellRect(x, y) {
-        const rect = inner.cellRect(x, y);
-        return {
-          x: px + (rect.x - px) * factor,
-          y: py + (rect.y - py) * factor,
-          width: rect.width * factor,
-          height: rect.height * factor,
-        };
+      origin: {
+        x: px + (base.origin.x - px) * factor,
+        y: py + (base.origin.y - py) * factor,
       },
+      scaleX: base.scaleX * factor,
+      scaleY: base.scaleY * factor,
     };
   };
 }
 
 /**
- * Reflects every projected cell rectangle across a vertical (`"x"`) or
- * horizontal (`"y"`) pixel axis. The axis defaults to the center of the layout
- * viewport.
+ * Reflects the projection across a vertical (`"x"`) or horizontal (`"y"`) pixel
+ * axis. The axis defaults to the center of the layout viewport.
  */
 export function reflectProjection(
   factory: ProjectionFactory,
@@ -155,17 +178,20 @@ export function reflectProjection(
   pivot?: number,
 ): ProjectionFactory {
   return (layout) => {
-    const inner = factory(layout);
-    const px = pivot ?? layout.viewport.x + layout.viewport.width / 2;
+    const base = factory(layout);
+    if (axis === "x") {
+      const px = pivot ?? layout.viewport.x + layout.viewport.width / 2;
+      return {
+        origin: { x: px * 2 - base.origin.x, y: base.origin.y },
+        scaleX: -base.scaleX,
+        scaleY: base.scaleY,
+      };
+    }
     const py = pivot ?? layout.viewport.y + layout.viewport.height / 2;
     return {
-      cellRect(x, y) {
-        const rect = inner.cellRect(x, y);
-        if (axis === "x") {
-          return { ...rect, x: px * 2 - (rect.x + rect.width) };
-        }
-        return { ...rect, y: py * 2 - (rect.y + rect.height) };
-      },
+      origin: { x: base.origin.x, y: py * 2 - base.origin.y },
+      scaleX: base.scaleX,
+      scaleY: -base.scaleY,
     };
   };
 }

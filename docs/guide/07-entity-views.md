@@ -67,7 +67,7 @@ const entityVisuals = {
 };
 ```
 
-Sprite geometry is computed from the current projection: the sprite is scaled so its width is `size * rect.width`, where `rect = ctx.projection.cellRect(entity.pos.x, entity.pos.y)`. Height follows texture aspect. The visual root's local origin is the top-left of the projected cell, and the inner sprite is positioned at `(anchor.x + offset.x) * rect.width`, `(anchor.y + offset.y) * rect.height`.
+Sprite geometry is computed from the current projection: the sprite is scaled so its width is `size * rect.width`, where `rect = cellRect(ctx.projection, entity.pos.x, entity.pos.y)`. Height follows texture aspect. The visual root's local origin is the top-left of the projected cell, and the inner sprite is positioned at `(anchor.x + offset.x) * rect.width`, `(anchor.y + offset.y) * rect.height`.
 
 - `size` is a fraction of a projected cell, not fixed pixels.
 - `anchor` and `offset` control placement inside the cell. `[0.5, 0.5]` centers; `[0, 0]` places the texture top-left at cell top-left; `[0.5, 1]` and offset `[0, 0.5]` anchor the bottom center.
@@ -97,7 +97,7 @@ const entityVisuals: Record<string, EntityVisualDefinition<MyState, MyAction>> =
           glow: { target: lamp, property: "alpha", map: (v) => 0.2 + 0.8 * v },
         },
         layout() {
-          const rect = ctx.projection.cellRect(0, 0);
+          const rect = cellRect(ctx.projection, 0, 0);
           const w = rect.width;
           const h = rect.height;
           base.clear();
@@ -270,7 +270,7 @@ Clean up listeners or external references in `destroy`. For shared tooltip or se
 - **Leaving a visual changed after a motion.** The runtime has no final `update` pass; a custom motion that tweens or replaces visual properties must end at the desired values or reset transient transforms itself.
 - **Using a Point property as a binding target.** A binding writes a single numeric property. Target `sprite.scale` with property `"x"` or `"y"`, not `sprite` with `"scale"`.
 - **Expecting `update` to run automatically.** Mount only calls `layout`; deltas, tween bindings, and motions own all changes during turns.
-- **Forgetting projection changes.** If a custom visual draws at fixed pixel sizes, implement `layout` and read `ctx.projection.cellRect`.
+- **Forgetting projection changes.** If a custom visual draws at fixed pixel sizes, implement `layout` and read `cellRect(ctx.projection, x, y)`.
 - **Accessing destroyed visuals.** `runtime.entity(id)` returns the live handle including pending removals until finalize. Do not keep stale references without checking existence.
 - **Letting visuals own game logic.** A visual renders `(entity, state)` and may call host callbacks; rules and session own state.
 

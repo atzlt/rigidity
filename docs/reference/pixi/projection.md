@@ -37,12 +37,12 @@ export interface FixedProjectionOptions {
 **Member details**
 
 - `cellSize` — Pixel size of one cell.
-- `x` — Absolute stage-pixel x for cell `(0, 0)`. Omit to center horizontally.
-- `y` — Absolute stage-pixel y for cell `(0, 0)`. Omit to center vertically.
+- `x` — Absolute stage-pixel x of cell boundary `(0, 0)`. Omit to center horizontally.
+- `y` — Absolute stage-pixel y of cell boundary `(0, 0)`. Omit to center vertically.
 
 ### Offset
 
-A 2D pixel offset.
+A 2D pixel offset or point.
 
 ```ts
 export interface Offset {
@@ -53,17 +53,22 @@ export interface Offset {
 
 ### Projection
 
-Maps logical grid cells to pixel rectangles in stage coordinates.
+Logical-to-screen projection data. Cell boundaries are mapped as
+`origin + (x, y) * (scaleX, scaleY)`. Negative scales mirror an axis.
 
 ```ts
 export interface Projection {
-  cellRect(x: number, y: number): Rect;
+  readonly origin: Offset;
+  readonly scaleX: number;
+  readonly scaleY: number;
 }
 ```
 
 **Member details**
 
-- `cellRect` — Returns the stage-pixel rectangle occupied by logical cell `(x, y)`.
+- `origin` — Stage-pixel coordinate of cell boundary `(0, 0)`.
+- `scaleX` — Pixel width of one cell; negative values mirror horizontally.
+- `scaleY` — Pixel height of one cell; negative values mirror vertically.
 
 ### ProjectionLayout
 
@@ -108,6 +113,22 @@ export type ProjectionFactory = (layout: ProjectionLayout) => Projection;
 
 ## Functions
 
+### cellCenter
+
+Returns the pixel center of logical cell `(x, y)`.
+
+```ts
+function cellCenter(projection: Projection, x: number, y: number): Offset;
+```
+
+### cellRect
+
+Returns the pixel rectangle occupied by logical cell `(x, y)`.
+
+```ts
+function cellRect(projection: Projection, x: number, y: number): Rect;
+```
+
 ### fitProjection
 
 Default projection: uniformly fits the logical grid inside the viewport and
@@ -128,9 +149,8 @@ function fixedProjection(options: FixedProjectionOptions): ProjectionFactory;
 
 ### reflectProjection
 
-Reflects every projected cell rectangle across a vertical (`"x"`) or
-horizontal (`"y"`) pixel axis. The axis defaults to the center of the layout
-viewport.
+Reflects the projection across a vertical (`"x"`) or horizontal (`"y"`) pixel
+axis. The axis defaults to the center of the layout viewport.
 
 ```ts
 function reflectProjection(
@@ -142,8 +162,8 @@ function reflectProjection(
 
 ### scaleProjection
 
-Scales every projected cell rectangle about a pivot pixel. The pivot defaults
-to the center of the layout viewport.
+Scales the projection about a pixel pivot. The pivot defaults to the center
+of the layout viewport.
 
 ```ts
 function scaleProjection(
@@ -155,7 +175,7 @@ function scaleProjection(
 
 ### translateProjection
 
-Translates every projected cell rectangle by a pixel offset.
+Translates the projection origin by a pixel offset.
 
 ```ts
 function translateProjection(factory: ProjectionFactory, offset: Offset): ProjectionFactory;

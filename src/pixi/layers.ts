@@ -2,7 +2,7 @@ import { Container, Graphics } from "pixi.js";
 import type { ColorSource } from "pixi.js";
 import type { Entity, GameState, Transition } from "../core";
 import { gridHeight, gridWidth } from "../core";
-import type { Projection } from "./projection";
+import { cellRect, type Projection } from "./projection";
 import type { VisualContext } from "./visual";
 
 /** Live layer instance. The runtime owns its root placement in the scene stack. */
@@ -76,7 +76,7 @@ function cellBoundaries(
 
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < columns; x++) {
-      const rect = projection.cellRect(x, y);
+      const rect = cellRect(projection, x, y);
       xs.add(rect.x);
       xs.add(rect.x + rect.width);
       ys.add(rect.y);
@@ -120,7 +120,7 @@ export function boardLayer<S extends GameState, A>(
           const row = map[y];
           for (let x = 0; x < row.length; x++) {
             if (!row[x]) continue;
-            const rect = ctx.projection.cellRect(x, y);
+            const rect = cellRect(ctx.projection, x, y);
             floor.rect(rect.x, rect.y, rect.width, rect.height);
             hasFloor = true;
           }

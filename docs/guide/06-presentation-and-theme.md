@@ -39,7 +39,9 @@ interface Rect {
 }
 
 interface Projection {
-  cellRect(x: number, y: number): Rect;
+  origin: Offset; // pixel position of cell boundary (0, 0)
+  scaleX: number; // cell width in pixels; negative mirrors horizontally
+  scaleY: number; // cell height in pixels; negative mirrors vertically
 }
 
 interface ProjectionLayout {
@@ -49,16 +51,23 @@ interface ProjectionLayout {
 }
 
 type ProjectionFactory = (layout: ProjectionLayout) => Projection;
+
+function cellRect(projection: Projection, x: number, y: number): Rect;
+function cellCenter(projection: Projection, x: number, y: number): Offset;
 ```
 
-The runtime evaluates the projection from the current viewport and grid extent, so it follows both the board size and the map dimensions.
+A projection is plain data: a cell boundary `(x, y)` maps to
+`origin + (x, y) * (scaleX, scaleY)`. `cellRect` and `cellCenter` are derived
+helpers over those four numbers. Negative `scaleX`/`scaleY` mirror horizontally
+or vertically. The runtime evaluates the projection from the current viewport
+and grid extent, so it follows both the board size and map dimensions.
 
 Built-ins:
 
 - `fitProjection(options?)` is the default. It computes a uniform cell size that fits the viewport, centers the grid, and optionally accepts `padding` and `maxCellSize`.
 - `fixedProjection({ cellSize, x?, y? })` keeps a fixed pixel cell size. It centers the grid unless an explicit cell `(0, 0)` origin is supplied.
 
-Projection combinators return new factories and compose with any base:
+Projection combinators transform the data and return new factories:
 
 ```ts
 projection: reflectProjection(
@@ -67,9 +76,9 @@ projection: reflectProjection(
 );
 ```
 
-- `translateProjection(factory, { x, y })` shifts every cell rectangle.
-- `scaleProjection(factory, factor, pivot?)` scales cell rectangles around a pixel pivot; the default pivot is the viewport center.
-- `reflectProjection(factory, "x" | "y", pivot?)` mirrors cell placement across a vertical or horizontal axis.
+- `translateProjection(factory, { x, y })` adds to `origin`.
+- `scaleProjection(factory, factor, pivot?)` scales `origin` around a pixel pivot and multiplies `scaleX`/`scaleY`; the default pivot is the viewport center.
+- `reflectProjection(factory, "x" | "y", pivot?)` negates the corresponding scale and places `origin` on the other side of the axis.
 
 A projection maps cell rectangles, not artwork orientation. If a game wants mirrored sprites as well, that is a transform inside a visual or layer.
 

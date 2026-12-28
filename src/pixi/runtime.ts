@@ -23,7 +23,13 @@ import {
   type Layer,
   type LayerDefinition,
 } from "./layers";
-import { fitProjection, type Projection, type ProjectionFactory, type Rect } from "./projection";
+import {
+  cellRect,
+  fitProjection,
+  type Projection,
+  type ProjectionFactory,
+  type Rect,
+} from "./projection";
 import type { Presentation } from "./presentation";
 import {
   createEntityVisual,
@@ -306,7 +312,7 @@ export class GameRuntime<S extends GameState, A> {
     );
     const host = new Container();
     host.addChild(visual.root);
-    const rect = this.currentProjection.cellRect(entity.pos.x, entity.pos.y);
+    const rect = cellRect(this.currentProjection, entity.pos.x, entity.pos.y);
     host.position.set(rect.x, rect.y);
     host.alpha = 1;
     layer.root.addChild(host);
@@ -363,8 +369,8 @@ export class GameRuntime<S extends GameState, A> {
       if (layer.kind !== "entity") continue;
       const entries = [...this.hosts.values()].filter((entry) => entry.layer === layer);
       entries.sort((a, b) => {
-        const rowA = projection.cellRect(a.entity.pos.x, a.entity.pos.y).y;
-        const rowB = projection.cellRect(b.entity.pos.x, b.entity.pos.y).y;
+        const rowA = cellRect(projection, a.entity.pos.x, a.entity.pos.y).y;
+        const rowB = cellRect(projection, b.entity.pos.x, b.entity.pos.y).y;
         if (rowA !== rowB) return rowA - rowB;
         const orderA = a.visual.order?.(a.entity, state) ?? 0;
         const orderB = b.visual.order?.(b.entity, state) ?? 0;
@@ -393,7 +399,7 @@ export class GameRuntime<S extends GameState, A> {
       if (layer.kind === "custom") layer.instance.layout?.(projection);
     }
     for (const entry of this.hosts.values()) {
-      const rect = projection.cellRect(entry.entity.pos.x, entry.entity.pos.y);
+      const rect = cellRect(projection, entry.entity.pos.x, entry.entity.pos.y);
       entry.host.position.set(rect.x, rect.y);
       entry.visual.layout?.(projection);
     }
@@ -461,7 +467,7 @@ export class GameRuntime<S extends GameState, A> {
         existing.stateIndex = afterIndex.get(entity.id) ?? existing.stateIndex;
         existing.keep = true;
         if (!previous) {
-          const rect = this.currentProjection.cellRect(entity.pos.x, entity.pos.y);
+          const rect = cellRect(this.currentProjection, entity.pos.x, entity.pos.y);
           existing.host.position.set(rect.x, rect.y);
         }
         continue;

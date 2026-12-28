@@ -9,7 +9,7 @@ import {
   type GameState,
   type Transition,
 } from "../core";
-import type { Projection } from "./projection";
+import { cellRect, type Projection } from "./projection";
 import type { EntityHandle, TextureRef, VisualPropertyBinding } from "./visual";
 
 PixiPlugin.registerPIXI(PIXI);
@@ -128,7 +128,7 @@ export function transitionMotion<S extends GameState, A>(
       typeof (target as { y?: unknown }).y === "number"
     ) {
       const cell = target as Point;
-      const rect = ctx.projection.cellRect(cell.x, cell.y);
+      const rect = cellRect(ctx.projection, cell.x, cell.y);
       ctx.timeline.to(
         handle.host,
         {

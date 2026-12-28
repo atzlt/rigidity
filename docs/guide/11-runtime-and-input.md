@@ -215,7 +215,7 @@ A runtime drives one session/level. To move to another level, create a new game/
 ## Testing runtimes
 
 - After `runtime.mount()`, `inputEnabled` is true only after presentation `enter` and `hooks.start` settle.
-- Dispatch an action and check immediate state synchronously; wait for `inputEnabled` to become true again before asserting final positions/alpha. Assert pixel positions through `runtime.projection.cellRect`.
+- Dispatch an action and check immediate state synchronously; wait for `inputEnabled` to become true again before asserting final positions/alpha. Assert pixel positions through `cellRect(runtime.projection, x, y)`.
 - Test rejected actions return `null` without locking input.
 - Test interruption with a gated animator: dispatch undo/reset while busy, release/cancel, and assert the superseded pipeline skips cleanup/hooks.
 - Test input with `keyboardTarget` and bubbling `KeyboardEvent`s, including defaultPrevented, modifiers, editable targets, and repeats.

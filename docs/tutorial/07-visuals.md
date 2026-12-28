@@ -7,7 +7,7 @@ Let’s create `src/box-visual.ts`:
 ```ts
 import { Graphics } from "pixi.js";
 import type { Direction } from "rigidity/core";
-import type { EntityVisual, VisualContext } from "rigidity/pixi";
+import { cellRect, type EntityVisual, type VisualContext } from "rigidity/pixi";
 import type { BoxEntity, PushState } from "./level";
 
 export function createBoxVisual(
@@ -28,7 +28,7 @@ export function createBoxVisual(
       },
     },
     layout() {
-      const rect = ctx.projection.cellRect(0, 0);
+      const rect = cellRect(ctx.projection, 0, 0);
       const w = rect.width;
       const h = rect.height;
       const size = w * 0.72;
@@ -50,7 +50,7 @@ Rigidity calls `createBoxVisual` once, when the first box appears, and keeps the
 - We set the starting tint once from `initial.glow`: green if the box begins on a goal, orange otherwise. This happens in the factory because the factory runs once; `layout()` runs again on resize, so it only rebuilds geometry and leaves the animator-controlled tint alone.
 - `order` tells Rigidity that boxes draw above goals when they share a cell.
 
-How do we know how big a cell is? `ctx` is the context Rigidity hands to the visual. Its `projection` translates between board cells and screen pixels. `ctx.projection.cellRect(0, 0)` gives cell `(0, 0)`’s rectangle; `layout` uses its width and height, and the code automatically adapts when the window changes size.
+How do we know how big a cell is? `ctx` is the context Rigidity hands to the visual. Its `projection` translates between board cells and screen pixels. `cellRect(ctx.projection, 0, 0)` gives cell `(0, 0)`’s rectangle; `layout` uses its width and height, and the code automatically adapts when the window changes size.
 
 Let’s switch the presentation’s box entry to this factory:
 
@@ -62,7 +62,7 @@ import { createBoxVisual } from "./box-visual";
 box: { create: createBoxVisual },
 ```
 
-Move a box onto a goal and it turns green; push it off and it turns orange again. As an experiment, give goals a custom visual too: build a `Graphics` circle stroked in yellow directly in its `layout`, use `projection.cellRect(0, 0)` for its size, and keep its `order` at `0`.
+Move a box onto a goal and it turns green; push it off and it turns orange again. As an experiment, give goals a custom visual too: build a `Graphics` circle stroked in yellow directly in its `layout`, use `cellRect(ctx.projection, 0, 0)` for its size, and keep its `order` at `0`.
 
 ## Where does the tint animation come from?
 

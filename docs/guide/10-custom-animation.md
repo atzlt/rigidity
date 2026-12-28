@@ -71,7 +71,7 @@ Key facts:
 
 ### Using the projection and host
 
-Movement-like custom motions should use `api.projection.cellRect(x, y)` and set the host's screen position, just as the built-in `transition` motion does:
+Movement-like custom motions should use `cellRect(api.projection, x, y)` and set the host's screen position, just as the built-in `transition` motion does:
 
 ```ts
 animator.register("teleport", (delta, api) => {
@@ -86,7 +86,7 @@ animator.register("teleport", (delta, api) => {
   const handle = api.entity(motion.id);
   if (!handle) return;
 
-  const rect = api.projection.cellRect(motion.x, motion.y);
+  const rect = cellRect(api.projection, motion.x, motion.y);
   handle.host.position.set(rect.x, rect.y);
 });
 ```
@@ -274,7 +274,7 @@ GSAP timelines need jsdom or a browser. Useful runtime test patterns:
 
 - After `dispatch`, `inputEnabled` remains false until `play` and hooks settle; wait for idle with a timeout before asserting final positions/alpha.
 - While a gated animator is paused, assert reconcile state: surviving hosts stay at their before pixel position; new hosts sit at their after cell; removed hosts still exist.
-- Assert final positions by `projection.cellRect(...)` rather than hard-coded cell arithmetic.
+- Assert final positions by `cellRect(projection, x, y)` rather than hard-coded cell arithmetic.
 - Test cancellation by starting a gated animation, dispatching undo/reset, releasing/cancelling, and asserting the superseded transition does not clean up/hook.
 - Assert rejected actions never call the animator.
 
@@ -284,7 +284,7 @@ GSAP timelines need jsdom or a browser. Useful runtime test patterns:
 - **Replacing a built-in motion by accident.** Registering `"transition"`, `"spawn"`, or `"despawn"` replaces its built-in behavior.
 - **Forgetting to settle on cancel.** Unresolved old promises and stuck actions follow.
 - **Animating destroyed hosts.** Removed visuals exist during animation but are destroyed during cleanup; await/resolve before touching them afterward.
-- **Ignoring the projection.** Use `api.projection.cellRect`, not fixed cell arithmetic, so custom motions follow resize and projection changes.
+- **Ignoring the projection.** Use `cellRect(api.projection, x, y)`, not fixed cell arithmetic, so custom motions follow resize and projection changes.
 - **Adding duplicate property tweens.** You can conflict with automatic binding tweening or explicit `transition.to`; choose one path per property.
 
 Next, [chapter 11](./11-runtime-and-input.md) covers runtime hosting and explicit typed input.

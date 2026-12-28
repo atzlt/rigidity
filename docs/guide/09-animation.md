@@ -96,7 +96,7 @@ Built-in motions are exported as `transitionMotion`, `spawnMotion`, and `despawn
 
 `transitionMotion` handles `{ type: "transition", id, to }`:
 
-- If `to.pos` is a point-like object, it moves `handle.host` to `projection.cellRect(to.pos.x, to.pos.y)`'s top-left pixel position using `timing.move` and `timing.ease`.
+- If `to.pos` is a point-like object, it moves `handle.host` to `cellRect(projection, to.pos.x, to.pos.y)`'s top-left pixel position using `timing.move` and `timing.ease`.
 - Any other numeric `to` key is looked up in `handle.visual.tween`. If a binding exists, it tweens that binding from the before entity property (or `0` when absent) to the target. `binding.map` applies to both endpoints.
 - Movement and property tweens are added at timeline position `"<"`, so built-in tweens start together.
 

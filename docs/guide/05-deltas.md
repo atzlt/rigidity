@@ -77,7 +77,7 @@ Rigidity's default animator and session understand these shapes:
 
 The entity’s `id` is the target. `to` maps entity property names to target values:
 
-- `to.pos` is a cell position `{ x, y }`; the default animator moves the entity's runtime host to the top-left of `projection.cellRect(x, y)` using animator `timing.move`. Placement always goes through the projection.
+- `to.pos` is a cell position `{ x, y }`; the default animator moves the entity's runtime host to the top-left of `cellRect(projection, x, y)` using animator `timing.move`. Placement always goes through the projection.
 - Any other numeric key in `to` is looked up in the visual's `tween` bindings and tweened from the entity's before-state property (or `0` if absent) to the provided target. The binding's `map` function, if present, converts both endpoints. If the visual has no binding for that property, the entry is ignored.
 - `isTransitionDelta` only verifies the surface shape; it does not ensure every key has a binding.
 

@@ -78,7 +78,7 @@ The stability contract:
 
 - Mount calls `visual.layout(projection)` only; the runtime never calls `visual.update` automatically. Deltas, declared tween bindings, and animator motions own all transition-time visual changes.
 - Runtime owns each entity host's initial placement and row order during reconciliation; animator motions drive host position/alpha and visual properties during turns. There is no finalize snap or visual reset.
-- `visual.layout(projection)` rebuilds pixel geometry on mount and projection changes; visuals/layers use `Projection.cellRect`, not fixed board dimensions. `visual.update` remains optional for a custom motion that must replace appearance wholesale.
+- `visual.layout(projection)` rebuilds pixel geometry on mount and projection changes; visuals/layers use the derived `cellRect(projection, x, y)` helper, not fixed board dimensions. `visual.update` remains optional for a custom motion that must replace appearance wholesale.
 - Runtime hooks and presentation callbacks may be async and errors are isolated/logged.
 
 ## Typed actions and delta payloads

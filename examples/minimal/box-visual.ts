@@ -1,6 +1,6 @@
 import { Graphics } from "pixi.js";
 import type { Direction } from "../../src/core";
-import type { EntityVisual, VisualContext } from "../../src/pixi";
+import { cellRect, type EntityVisual, type VisualContext } from "../../src/pixi";
 import type { BoxEntity, PushState } from "./level";
 
 export function createBoxVisual(
@@ -22,7 +22,7 @@ export function createBoxVisual(
       },
     },
     layout() {
-      const rect = ctx.projection.cellRect(0, 0);
+      const rect = cellRect(ctx.projection, 0, 0);
       const w = rect.width;
       const h = rect.height;
       const size = w * 0.72;

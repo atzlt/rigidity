@@ -16,6 +16,7 @@ import {
   type Transition,
 } from "../src/core";
 import {
+  cellRect,
   createDefaultAnimator,
   entityLayer,
   fixedProjection,
@@ -282,8 +283,8 @@ describe("Projection", () => {
       columns: 4,
       rows: 2,
     });
-    expect(projected.cellRect(0, 0)).toEqual({ x: 0, y: 25, width: 25, height: 25 });
-    expect(projected.cellRect(3, 1)).toEqual({ x: 75, y: 50, width: 25, height: 25 });
+    expect(cellRect(projected, 0, 0)).toEqual({ x: 0, y: 25, width: 25, height: 25 });
+    expect(cellRect(projected, 3, 1)).toEqual({ x: 75, y: 50, width: 25, height: 25 });
   });
 
   it("supports fixed, translated, scaled, and reflected projections", () => {
@@ -294,28 +295,28 @@ describe("Projection", () => {
     };
     const fixedFactory = fixedProjection({ cellSize: 10 });
     const fixed = fixedFactory(layout);
-    expect(fixed.cellRect(0, 0)).toEqual({ x: 40, y: 30, width: 10, height: 10 });
+    expect(cellRect(fixed, 0, 0)).toEqual({ x: 40, y: 30, width: 10, height: 10 });
 
     const origin = fixedProjection({ cellSize: 10, x: 0, y: 0 });
-    expect(translateProjection(origin, { x: 5, y: 6 })(layout).cellRect(0, 0)).toEqual({
+    expect(cellRect(translateProjection(origin, { x: 5, y: 6 })(layout), 0, 0)).toEqual({
       x: 5,
       y: 6,
       width: 10,
       height: 10,
     });
-    expect(scaleProjection(fixedFactory, 2)(layout).cellRect(0, 0)).toEqual({
+    expect(cellRect(scaleProjection(fixedFactory, 2)(layout), 0, 0)).toEqual({
       x: 30,
       y: 20,
       width: 20,
       height: 20,
     });
-    expect(reflectProjection(fixedFactory, "x")(layout).cellRect(0, 0)).toEqual({
+    expect(cellRect(reflectProjection(fixedFactory, "x")(layout), 0, 0)).toEqual({
       x: 50,
       y: 30,
       width: 10,
       height: 10,
     });
-    expect(reflectProjection(fixedFactory, "y")(layout).cellRect(0, 0)).toEqual({
+    expect(cellRect(reflectProjection(fixedFactory, "y")(layout), 0, 0)).toEqual({
       x: 40,
       y: 40,
       width: 10,
@@ -657,8 +658,8 @@ describe("GameRuntime", () => {
           root,
           update(state, transition) {
             root.position.set(
-              ctx.projection.cellRect(0, 0).x,
-              transition ? 0 : ctx.projection.cellRect(0, 0).y,
+              cellRect(ctx.projection, 0, 0).x,
+              transition ? 0 : cellRect(ctx.projection, 0, 0).y,
             );
             root.alpha = state.entities.length > 0 ? 1 : 0.5;
           },
@@ -797,7 +798,7 @@ describe("GameRuntime", () => {
                 observed.push(0);
               },
               layout(projection) {
-                const rect = projection.cellRect(1, 1);
+                const rect = cellRect(projection, 1, 1);
                 observed.push(rect.x);
                 root.scale.set(rect.width / 10);
               },
@@ -813,12 +814,12 @@ describe("GameRuntime", () => {
     const handle = runtime.entity(1)!;
     // Fixed 10px cells center at x=30, translate to 35, reflect around x=50.
     expect(handle.host.position).toMatchObject({ x: 45, y: 45 });
-    expect(runtime.projection.cellRect(1, 1).x).toBe(45);
+    expect(cellRect(runtime.projection, 1, 1).x).toBe(45);
     expect(observed.at(-1)).toBe(45);
 
     runtime.setViewport({ x: 0, y: 0, width: 200, height: 100 });
     // Recenter to x=80, translate to 85, reflect around the new center x=100.
-    expect(runtime.projection.cellRect(1, 1).x).toBeCloseTo(95);
+    expect(cellRect(runtime.projection, 1, 1).x).toBeCloseTo(95);
     expect(handle.host.position.x).toBeCloseTo(95);
     expect(observed.at(-1)).toBeCloseTo(95);
   });
@@ -827,7 +828,7 @@ describe("GameRuntime", () => {
     const presentation = defaultPresentation({ projection: undefined });
     const { runtime } = baseRuntime({ presentation });
     await runtime.mount();
-    expect(runtime.projection.cellRect(0, 0)).toEqual({
+    expect(cellRect(runtime.projection, 0, 0)).toEqual({
       x: 0,
       y: 12.5,
       width: 25,
@@ -840,7 +841,7 @@ describe("GameRuntime", () => {
     const log: string[] = [];
     const animator = createDefaultAnimator<TestState, TestAction>({ timing: zeroTiming });
     animator.register("charged", (_delta, ctx) => {
-      log.push(`custom:${ctx.projection.cellRect(0, 0).width}`);
+      log.push(`custom:${cellRect(ctx.projection, 0, 0).width}`);
     });
     animator.register("spawn", (delta, ctx) => {
       log.push("spawn-override");
