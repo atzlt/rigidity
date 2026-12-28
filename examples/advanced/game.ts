@@ -49,7 +49,16 @@ export class AdvancedGame {
   /** Sends a movement action to the current level runtime. */
   move(action: AdvancedAction): void {
     if (!this.handle || this.switching || this.disposed) return;
-    this.handle.runtime.dispatch(action);
+    const transition = this.handle.runtime.dispatch(action);
+    if (!transition) return;
+
+    // A portal crossing starts immediately when the step is accepted. Lock
+    // host controls until the slide finishes and the next level is mounted,
+    // so reset or undo cannot interrupt the crossing midway.
+    const portal = transition.deltas.find((delta) => delta.type === "portal");
+    if (portal && typeof portal.toLevel === "number") {
+      this.switching = true;
+    }
   }
 
   /** Undoes the active level first; when its history ends, restores the previous portal checkpoint. */
@@ -118,7 +127,6 @@ export class AdvancedGame {
           levelId: this.levelId,
           history: cloneDeep(ctx.session.history.slice(0, -1)),
         });
-        this.switching = true;
         const target = portal.toLevel;
         // Let the current transition finish before tearing this level down.
         setTimeout(() => {

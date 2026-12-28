@@ -56,8 +56,6 @@ The layer has three focused responsibilities:
 - `layout` runs once on mount, so a fresh or restored level begins with the tint of the cell under the player. The rectangle extends far beyond any normal stage, so resizing leaves its pixel geometry valid. If the projection changes, `layout` repaints the oversized rectangle at the current state’s tint.
 - `destroy` removes the shared entry when the level is torn down.
 
-The layer does not define `update`: an accepted move changes which cell the player occupies, not the backdrop’s geometry, and the color change is an animation rather than a redraw.
-
 ## The animator owns the tint tween
 
 Every accepted move returns a `transition` delta for the player. `examples/advanced/animator.ts` registers a `transition` motion that first applies the standard slide and then, when the moved entity is the player, tweens the backdrop to the color of the player’s cell in the after-state:

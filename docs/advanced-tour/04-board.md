@@ -53,7 +53,7 @@ Let’s unpack the drawing code:
 - The fill color comes from `state.colors[y][x]`, with the default floor color as a fallback.
 - `layout()` draws with `ctx.state`. The runtime calls it once on mount, after creating the layer, and again whenever the projection changes. On mount this produces the first paint; on a resize it redraws every cell rectangle at the new cell size.
 
-The room’s `map` and `colors` stay fixed while that level’s runtime is mounted. Undo and reset run in place and only move the player or append to the session history, so the board drawing does not change. Portal crossings and restoring a previous level mount a fresh runtime, which creates and lays out a fresh board. For the same reason this layer does not define `update(state)`. A board whose cell layout or colors changed inside one level would use `update(state)` to redraw from each after-state.
+The room’s `map` and `colors` stay fixed while that level’s runtime is mounted. Undo and reset run in place and only move the player or append to the session history, so the board drawing does not change. Portal crossings and restoring a previous level mount a fresh runtime, which creates and lays out a fresh board. A board whose cell layout or colors changed inside one level could also use `update(state)` to redraw from each after-state.
 
 The layer receives `ctx` from the runtime. Its `ctx.projection` is live: it always refers to the active projection, and `ctx.state` always refers to the session’s current state.
 

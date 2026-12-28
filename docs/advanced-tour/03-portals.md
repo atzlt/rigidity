@@ -40,16 +40,34 @@ export class AdvancedGame {
   private task: Promise<void> | null = null;
 ```
 
-Moves go straight to the active level runtime. Its own session records them, so the host does not keep a snapshot for every move:
+Moves go straight to the active level runtime. Its own session records them, so the host does not keep a snapshot for every move. If the accepted step includes a `portal` delta, the host marks the controller as switching at once:
 
 ```ts
 move(action: AdvancedAction): void {
   if (!this.handle || this.switching || this.disposed) return;
-  this.handle.runtime.dispatch(action);
+  const transition = this.handle.runtime.dispatch(action);
+  if (!transition) return;
+
+  const portal = transition.deltas.find((delta) => delta.type === "portal");
+  if (portal && typeof portal.toLevel === "number") {
+    this.switching = true;
+  }
+}
+
+undo(): void {
+  if (!this.handle || this.switching || this.disposed) return;
+  // ...
+}
+
+reset(): void {
+  if (!this.handle || this.switching || this.disposed) return;
+  this.handle.runtime.reset();
 }
 ```
 
-The host passes a transition hook to each level runtime. When a transition includes a `portal` delta, the hook clones the active session’s history and saves it with the level id. It then marks the controller as switching and schedules the level change after the current transition finishes:
+`switching` is the host’s level-switch lock. It is set as soon as the portal step is accepted, or when undo starts restoring a previous checkpoint, and it stays set while the old runtime finishes and the next one mounts. Every host control checks it before touching the active runtime. A portal move is therefore atomic: pressing reset or undo while the player is sliding onto the portal is ignored, so no reset entry can be inserted after the portal step and no undo can pull the player back off the portal cell. Once the crossing finishes, the lock is released and the new room accepts controls.
+
+The host passes a transition hook to each level runtime. When the slide has finished and the hook sees the `portal` delta, it clones the active session’s history—minus the final portal step—and saves it with the level id, then schedules the level change:
 
 ```ts
 private hooksFor(generation: number): GameHooks<LevelState, AdvancedAction> {
@@ -65,7 +83,6 @@ private hooksFor(generation: number): GameHooks<LevelState, AdvancedAction> {
         levelId: this.levelId,
         history: cloneDeep(ctx.session.history.slice(0, -1)),
       });
-      this.switching = true;
       const target = portal.toLevel;
       setTimeout(() => {
         if (this.disposed || generation !== this.generation) return;

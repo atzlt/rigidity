@@ -116,6 +116,14 @@ describe("advanced game host", () => {
     expect(l1.historyLength).toBe(2);
 
     host.move("right");
+    // Controls issued immediately after the portal step belong to no level:
+    // the crossing is already committed and must not be interrupted.
+    host.reset();
+    host.undo();
+    host.move("left");
+    expect(playerPos(l1.state)).toEqual({ x: 4, y: 3 });
+    expect(l1.historyLength).toBe(3);
+
     await settle();
     expect(levels).toEqual([0, 1]);
     expect(playerPos(l1.state)).toEqual({ x: 4, y: 3 });
