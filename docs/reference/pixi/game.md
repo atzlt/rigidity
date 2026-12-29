@@ -8,7 +8,26 @@ Source: `src/pixi/game.ts`
 
 ### Game
 
-Complete game definition: logical rules and visual presentation.
+Complete game definition, passed to `GameRuntime`, `play`, `mountWorkbench`,
+and `defineGame`. Build it as a plain `{ rules, presentation }` object or
+with `defineGame` when generic inference is useful; it owns no runtime
+resources, and one definition can be mounted by several runtimes or reused
+across levels.
+
+`rules` is the headless logic consumed by sessions; `presentation` supplies
+all visuals, animation, input bindings, and presentation lifecycle.
+
+**See also** — defineGame
+
+```ts
+const game = defineGame<MyState, MyAction>({
+  rules: myRules,
+  presentation: myPresentation,
+});
+const handle = await play(game, initialState, {
+  container: document.getElementById("app")!,
+});
+```
 
 ```ts
 export interface Game<S extends GameState, A> {
@@ -17,11 +36,21 @@ export interface Game<S extends GameState, A> {
 }
 ```
 
+**Member details**
+
+- `rules` — Headless rules evaluated by sessions.
+- `presentation` — Visual, input, animation, and lifecycle configuration.
+
 ## Functions
 
 ### defineGame
 
-Identity helper that preserves a typed `Game` definition.
+Creates a typed `Game<S, A>` from a `{ rules, presentation }` object. Returns
+the object unchanged while inferring both generic parameters from `rules`
+and `presentation`; the result is passed to `GameRuntime`, `play`, or
+`mountWorkbench`.
+
+**See also** — Game
 
 ```ts
 function defineGame<S extends GameState, A>(game: Game<S, A>): Game<S, A>;

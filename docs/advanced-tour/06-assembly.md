@@ -61,7 +61,7 @@ export const advancedPresentation: Presentation<LevelState, AdvancedAction> = {
 The parts fit together in a clear order:
 
 - `layers` is a bottom-to-top paint stack: the tinted background first, the colored board above it, and the built-in `entityLayer()` last so player and portal visuals draw inside cells.
-- `entityVisuals` stays deliberately plain. A white square for the player and a larger warm square for the portal are enough; the visual character of the demo comes from the colored cells and background.
+- `entityVisuals` stays deliberately plain as it is not the main focus of this tour.
 - `animator` comes from `animator.ts`, where the default animator is configured with slightly slower spawn and removal fades and the player’s `transition` motion also tweens the background tint. A level runtime only handles its own moves and portal delta; moving to another room is the host’s job.
 - `lifecycle.enter` runs whenever the host mounts a room: at the start of the game, after a portal crossing, or when restoring a checkpoint. It collects each entity’s visual content node through `runtime.entity(id)` and scales the nodes in with a short stagger.
 - `lifecycle.leave` runs during teardown when the host destroys the old level. It returns a promise that resolves after the pieces shrink away, so `await previous.destroy()` waits for the exit animation before the next room is mounted.

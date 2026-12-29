@@ -1,6 +1,6 @@
 # 2. Rules, state, and entities
 
-Rules live on the headless side of Rigidity. In this chapter we will look closely at the state shape, the entity helpers, the core helpers, and how to build an initial state and write `step` and `isSolved` so that a level's logic stays predictable and testable.
+Rules live on the headless side of Rigidity. They decide what an action means, whether it is legal, and how the state changes, without touching Pixi or the DOM. That keeps the logic easy to reason about and fast to test.
 
 ## State is plain, cloneable data
 
@@ -21,14 +21,14 @@ interface GameState {
 }
 ```
 
-`Grid<T>` is a read-only two-dimensional array indexed as `grid[y][x]`. `map` uses `Grid<boolean>`, where `true` means walkable. Rows may be ragged; helpers like `isWalkable`, `cellAt`, and `inBounds` handle row lengths and out-of-range coordinates safely. The board runtime draws floor and grid from this map when the scene mounts.
+`Grid<T>` is a read-only two-dimensional array indexed as `grid[y][x]`. `map` uses `Grid<boolean>`, where `true` means walkable. Rows may be ragged; helpers like `isWalkable`, `cellAt`, and `inBounds` handle row lengths and out-of-range coordinates safely. The built-in board layer draws floor cells and grid lines from this map using the current projection, redrawing from state in its `update` and `layout` hooks.
 
 `entities` holds live objects. Each entity has:
 
 - a numeric `id`, unique within the state and stable across steps;
 - a string `type`, used to pick an entity visual definition;
 - a `pos` cell position (`Point` with integer `x`/`y`);
-- any extra fields your rules need, such as a box's counter, a gate's open flag, or a switch's group.
+- any extra fields our rules need, such as a box's counter, a gate's open flag, or a switch's group.
 
 Games extend the base state normally:
 
@@ -49,13 +49,13 @@ type DungeonEntity =
 Two constraints matter:
 
 1. **Plain data only.** No Pixi display objects, DOM nodes, class instances with behavior, functions, or closures. State must survive snapshotting and cloning; a custom `clone` can handle special cases, but plain data is the simplest contract.
-2. **Do not rely on object identity across snapshots.** `Session` clones state before each step. If your rule keeps a reference to an entity in a module variable, that reference will be stale or point at a discarded draft. Keep references in the state (for example `playerId`) and look entities up by `id` during `step`.
+2. **Do not rely on object identity across snapshots.** `Session` clones state before each step. If a rule keeps a reference to an entity in a module variable, that reference will be stale or point at a discarded draft. Keep references in the state (for example `playerId`) and look entities up by `id` during `step`.
 
-`pos` is technically a Pixi `Point` instance, but treat it as a value. Never mutate a `Point` that might belong to a shared initial state object or a before-state snapshot; assign a fresh `Point` when moving an entity (`entity.pos = stepPos(entity.pos, direction)` or `target.clone()`).
+`pos` is technically a Pixi `Point` instance, but we treat it as a value. Never mutate a `Point` that might belong to a shared initial state object or a before-state snapshot; assign a fresh `Point` when moving an entity (`entity.pos = stepPos(entity.pos, direction)` or `target.clone()`).
 
 ## Creating entities and stable `id` values
 
-The core package provides helpers for the common entity operations. They accept any object with an `entities` array, so they work with your extended state without casts.
+The core package provides helpers for the common entity operations. They accept any object with an `entities` array, so they work with our extended state without casts.
 
 | Function                            | What it does                                            |
 | ----------------------------------- | ------------------------------------------------------- |
@@ -68,7 +68,7 @@ The core package provides helpers for the common entity operations. They accept 
 | `removeEntity(state, id)`           | Removes and returns an entity, or `undefined`.          |
 | `nextEntityId(entities)`            | Computes a fresh `id` without adding an entity.         |
 
-Rigidity assigns `id` values when the initial state is built. `addEntity` uses `nextEntityId`, which picks `max(id) + 1` starting from 1, so real ids are never `0` and `0` can serve as a “not assigned yet” sentinel. Each `id` must be stable and unique; the runtime matches entity visuals to entities by `id` on every transition. If you assign `id` values manually, keep the same guarantee.
+Rigidity assigns `id` values when the initial state is built. `addEntity` uses `nextEntityId`, which picks `max(id) + 1` starting from 1, so real ids are never `0` and `0` can serve as a “not assigned yet” sentinel. Each `id` must be stable and unique; the runtime matches entity visuals to entities by `id` on every transition. If we assign `id` values manually, we keep the same guarantee.
 
 ```ts
 const state: DungeonState = { map, entities: [], playerId: 0, turn: 0 };
@@ -84,7 +84,7 @@ const player = addEntity(state, {
 state.playerId = player.id;
 ```
 
-A rule may add or remove entities during `step`, not just at initialization. When an entity is added in a step, the runtime creates an entity visual for it during reconcile at its after-state position and the default animator can fade its host in if a `spawn` delta is emitted. When an entity is removed, its visual remains visible until finalize and can fade out if a `despawn` delta is emitted. For a game that keeps a fixed cast of entities for a whole level (goals, reusable boxes), it is often simpler to keep them in state and hide them through a visual's `visible`, alpha, or texture function instead of deleting and re-adding them; see [chapter 7](./07-entity-views.md).
+A rule may add or remove entities during `step`, not just at initialization. When an entity is added in a step, the runtime creates an entity visual for it during reconcile at its after-state position, and the default animator can fade its host in if a `spawn` delta is emitted. When an entity is removed, its visual remains visible until finalize and can fade out if a `despawn` delta is emitted. For a game that keeps a fixed cast of entities for a whole level (goals, reusable boxes), it is often simpler to keep them in state and hide them through a visual's `visible`, alpha, or texture function instead of deleting and re-adding them; see [chapter 7](./07-entity-views.md).
 
 ## Geometry helpers
 
@@ -122,7 +122,7 @@ result.found.get("3,1"); // Point or undefined
 result.path("4,1"); // Node[] | null, shortest path from any start
 ```
 
-`bfs` visits the starts even if a filter would reject them, records every accepted node in `found` and `visited`, and reconstructs shortest paths with `parent`. It is generic, not tied to grids; a game can use it for graph-like state too.
+`bfs` visits starts even if a filter would reject them, records every accepted node in `found` and `visited`, and reconstructs shortest paths from first discovery. It is generic, not tied to grids; a game can use it for graph-like state too.
 
 ## The `Rules` object
 
@@ -152,7 +152,7 @@ const player = addEntity(initialState, { type: "player", pos: levelData.player.c
 initialState.playerId = player.id;
 ```
 
-Build the initial state from fresh arrays and points, add entities in a deterministic order, record any `id` values the rules need later, and initialize counters and flags. `createSession` clones that state into the first entry of `session.history`, which is also `session.initial` and, until the first step or reset, `session.state`, so later host mutations do not affect the session. If constructing the initial state fails because of invalid semantics (a missing player, unreachable goal), throw before creating the session; callers and the workbench catch those errors and present them to the author.
+We build the initial state from fresh arrays and points, add entities in a deterministic order, record any `id` values the rules need later, and initialize counters and flags. `createSession` clones that state into the first entry of `session.history`, which is also `session.initial` and, until the first step or reset, `session.state`, so later host mutations do not affect the session. If constructing the initial state fails because of invalid semantics (a missing player, an unreachable goal), throw before creating the session; callers and the workbench catch those errors and present them to the author.
 
 ### `step(draft, action)`
 
@@ -163,7 +163,7 @@ Build the initial state from fresh arrays and points, add entities in a determin
 
 A reliable way to structure `step` is **validate → mutate → describe**:
 
-1. **Validate** everything that can reject the action before trusting any state mutation: bounds, blocked cells, resources, preconditions. (Because actions are typed, action-shape validation belongs at external/untyped boundaries, not in `step`.)
+1. **Validate** everything that can reject the action before trusting any state mutation: bounds, blocked cells, resources, preconditions. Because actions are typed, action-shape validation belongs at external or untyped boundaries, not in `step`.
 2. **Mutate** the draft to the accepted end state.
 3. **Describe** what changed by returning ordered deltas that match the accepted changes.
 
@@ -196,21 +196,21 @@ Even though the session discards the draft on `null`, keeping all validation bef
 
 `step` should be deterministic: the same state and action must produce the same state and deltas. Avoid randomness, time, DOM reads, or mutating module-level caches in `step`. Randomness can be a host input, but for replayable puzzle games determinism is valuable for tests and undo.
 
-Returning an empty delta array is legal: the action was accepted and history records it, but the runtime has nothing to animate. Use it for actions that only mutate non-visual state, or when you want finalize to snap changes without motion.
+Returning an empty delta array is legal: the action is accepted and history records it, but the runtime has nothing to animate from those deltas. Use it for actions that only change state the presentation reads through a layer's `update`, a custom motion, or a fresh runtime mount. If an entity changes position or a bound property, emit the matching delta (or handle it in a motion); the runtime does not move or restyle survivors at finalize on its own.
 
 ### `isSolved(state)`
 
 `isSolved` is a pure predicate over a state snapshot. It is called:
 
-- when a session is created;
+- when a session is created or restored;
 - after every accepted dispatch;
 - after undo and reset.
 
-Keep it cheap and deterministic. The runtime calls `isSolved` via the session; it does not know the game's win condition. A level is complete when this function says so. Remember that undo from a solved state or reset can make the session unsolved again, and that `dispatch` is refused while status is solved.
+Keep it cheap and deterministic. The runtime reads completion through `session.status`; it does not know the game's win condition. A level is complete when this function says so. Remember that undo from a solved state or reset can make the session unsolved again, and that `dispatch` is refused while status is solved.
 
 ### `clone(state)` (optional)
 
-The default snapshot function is lodash `cloneDeep`. It handles plain objects, arrays, maps if configured, and Pixi `Point` instances used in state. Provide `clone` if your state contains custom data that needs explicit copying or if you want a faster specialized snapshot:
+The default snapshot function is lodash `cloneDeep`. It handles plain objects, arrays, maps if configured, and Pixi `Point` instances used in state. Provide `clone` if our state contains custom data that needs explicit copying or if we want a faster specialized snapshot:
 
 ```ts
 const rules = defineRules<MyState, MyAction>({
@@ -236,7 +236,7 @@ The session treats `before`, `after`, and stored history snapshots as immutable 
 
 The action type `A` is a generic parameter threaded through `Rules<S, A>`, `Session<S, A>`, `Transition<S, A>`, `Presentation<S, A>`, `Game<S, A>`, runtime `dispatch(action: A)`, and `InputBindings<A>`. The core has no fixed action vocabulary and no `action: string`; grid games can use the provided `Direction` helpers (`Direction`, `DIRECTION_VECTOR`, `stepPos`, `toVec`) or define their own union (for example `Direction | "interact" | "undo-last"`).
 
-Treat the action union as your own API. `step` narrows `action` with normal TypeScript switching/checking. Hosts map keyboard keys explicitly to typed actions in `Presentation.input`; there are no implicit defaults. If an untrusted external source supplies action values, validate them at that boundary before calling `session.dispatch`/`runtime.dispatch`.
+We treat the action union as our own API. `step` narrows `action` with normal TypeScript switching or checks. Hosts map keyboard keys explicitly to typed actions in `Presentation.input`; there are no implicit defaults. If an untrusted external source supplies action values, validate them at that boundary before calling `session.dispatch` or `runtime.dispatch`.
 
 ## Testing rules without rendering
 
@@ -265,6 +265,7 @@ Useful things to test for any rule set:
 - **Rejected actions:** return `null`, state unchanged, history length unchanged.
 - **Solved detection:** still unsolved after partial progress, solved after the final action, and `dispatch` refused once solved.
 - **Undo/reset:** restored positions and properties, status recomputation, reset-inclusive history, diff-derived deltas.
+- **Restoration:** `restoreSession(rules, savedHistory)` restores the current state, undo stack, and recomputed status.
 - **Edge cases:** blocked pushes, missing entities, out-of-bounds directions, multi-entity interactions.
 
 For a larger test suite, build small helper initial states instead of using one large starter level; state is plain objects, so tests can construct it directly or parse short ASCII strings.
@@ -275,15 +276,5 @@ For a larger test suite, build small helper initial states instead of using one 
 - **Creating `id` values by hand and colliding.** Use `addEntity` or `nextEntityId`.
 - **Storing entity object references in module scope.** They point at old snapshots after the first dispatch. Store `id` values and look up entities in the draft.
 - **Doing rendering work in `step`.** Rules must stay headless and deterministic. Presentation belongs in entity visuals, layers, and animators.
-- **Returning deltas that do not reflect the state change.** For a `step`, the state after `step` is authoritative; if a moved entity has no matching delta, it snaps at finalize instead of animating. Emit deltas deliberately.
-- **Assuming `isSolved` only gets called after movement.** It runs after every accepted action, undo, and reset; it should not depend on a particular previous state or side effects.
-
-## Summary
-
-- State is plain cloneable data with `map`, `entities`, and game fields.
-- Entity helpers assign and find entities by stable `id`; core helpers keep directions, grids, and coordinate arithmetic clear.
-- `Rules` has `step`, `isSolved`, and optional `clone`.
-- `step` validates, mutates the draft, and returns ordered deltas or `null`.
-- Rules are testable headlessly; deltas describe accepted effects, not just end-state diffs.
-
-Next, [chapter 3](./03-level-formats.md) looks at turning editable text directly into the initial game state.
+- **Returning deltas that do not reflect the state change.** For a `step`, the state after `step` is authoritative, but visuals only move or change through deltas, tween bindings, and motions. If a moved entity has no matching delta or motion, its host stays at its previous position; the runtime does not snap survivors. Emit deltas deliberately.
+- **Assuming `isSolved` only gets called after movement.** It runs after session creation or restoration, every accepted action, undo, and reset; it should not depend on a particular previous state or side effects.

@@ -1,13 +1,13 @@
 # 3. Levels and text formats
 
-Levels have two representations: an editable text string and the initial game state that rules and sessions consume. A parser converts the text directly into that initial state. This chapter explains how to build and test the conversion.
+Levels have two representations: an editable text string and the initial game state that rules and sessions consume. A parser converts text directly into that initial state. Keeping the conversion in one place lets authors edit readable text while the core works only with plain state.
 
 ## Two representations
 
 A level exists in two forms in Rigidity's model:
 
 1. **Text**, for a human or an editor (the workbench). It is a string such as an ASCII board or a custom DSL.
-2. **State**, for the core. It is the `GameState` your `Rules` operate on, including the map, entities, and any game-specific fields.
+2. **State**, for the core. It is the `GameState` our `Rules` operate on, including the map, entities, and any game-specific fields.
 
 A host may use intermediate data structures inside a parser or level builder — arrays of points, a JSON schema, a grid — but those are implementation details. The framework APIs only see the resulting state.
 
@@ -102,7 +102,7 @@ state.playerId = created.id;
 return state;
 ```
 
-The returned value is the initial state passed to `createSession(rules, state)` in headless code or as `initialState` to `GameRuntime`/`play(game, state, ...)`. The session clones it into the first history snapshot and clones each later draft, so the parser does not need to hand out session-owned snapshots. Build fresh arrays and points anyway; do not share mutable containers between states you create.
+The returned value is the initial state passed to `createSession(rules, state)` in headless code or as `initialState` to `GameRuntime`/`play(game, state, ...)`. The session clones it into the first history snapshot and clones each later draft, so the parser does not need to hand out session-owned snapshots. Build fresh arrays and points anyway; do not share mutable containers between states we create.
 
 If a game needs programmatic levels in tests or tools, skip text: construct the same state object directly and pass it to `createSession`. Text parsing is only needed when a human or workbench edits text.
 
@@ -128,18 +128,18 @@ Parse errors are ordinary exceptions. When `mountWorkbench.run()` runs:
 
 1. It calls `format.parse(text)`.
 2. It calls `play(game, parsedState, ...)`, which creates the session from `game.rules` and the initial state.
-3. If parsing or session creation (for example a custom `clone`/`isSolved` throw) fails, the error is displayed in the status bar with error styling and gameplay does not mount; the editor stays visible.
+3. If parsing or session creation or mounting fails, the error is displayed in the status bar with error styling and the editor stays available for correction.
 
-Use human-readable `Error` messages with line/column details where applicable. Do not use `alert`, custom error codes that callers must inspect, or UI-specific formatting in the parser. Validation that does not depend on text structure can also live in the state builder before it returns; throwing there surfaces in the workbench as a session-creation error.
+Use human-readable `Error` messages with line and column details where applicable. Do not use `alert`, custom error codes that callers must inspect, or UI-specific formatting in the parser. Validation that does not depend on text structure can live in the state builder before it returns; errors thrown there surface in the workbench status bar the same way.
 
 ## Where level text comes from
 
 A host can supply level text in several ways:
 
 - **Bundled static levels:** `import levelText from "./levels/01.sdb?raw"` bundles text into the main JS, avoiding per-level network requests.
-- **Lazy level chunks:** dynamic imports per level/chapter if initial bundle size matters more than request count.
+- **Lazy level chunks:** dynamic imports per level or chapter if initial bundle size matters more than request count.
 - **Runtime fetch:** a host API or relative file fetch followed by `format.parse(responseText)`.
-- **Workbench drafts:** `localStorage` storage via `storageKey`, with optional export/save logic in the host.
+- **Workbench drafts:** `localStorage` storage via `storageKey`, with optional export or save logic in the host.
 
 Regardless of source, the flow into Rigidity is:
 
@@ -176,7 +176,7 @@ it("rejects a level without a player", () => {
 });
 ```
 
-Also test overlaps (`+` and `*`), trimming of outer blank lines, CRLF input, every semantic validation you enforce, and that separately parsed states do not share mutable arrays/points.
+Also test overlaps (`+` and `*`), trimming of outer blank lines, CRLF input, every semantic validation we enforce, and that separately parsed states do not share mutable arrays or points.
 
 For rule tests, bypass text entirely and construct the small initial states each test needs. This keeps rule tests independent of parser syntax and makes failures easier to read.
 
@@ -188,12 +188,3 @@ For rule tests, bypass text entirely and construct the small initial states each
 - **Hard-coding block characters in rules.** The parser translates text to state; rules operate on entities and `map`, never ASCII.
 - **Unclear error messages.** `"Invalid level"` wastes time; `Line 4, column 7: unknown tile "X"` saves it.
 - **Calling `parse` with text that produces duplicate `id` values.** Use `addEntity` or `nextEntityId` so `id` values are unique and stable.
-
-## Summary
-
-- Text is for humans/editors; core consumes only the initial game state `S`.
-- `LevelFormat<S>` lives in `rigidity/editor` and has `parse(text): S` plus optional `stringify(state): string`.
-- A parser validates the text and builds the initial state directly; intermediate structures are private implementation details.
-- Rule tests can construct states programmatically; parser tests cover text conversion, semantic validation, and round-trips.
-
-Next, [chapter 4](./04-sessions-and-history.md) moves from an initial state to sessions, transitions, and history.

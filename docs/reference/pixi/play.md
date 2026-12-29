@@ -8,7 +8,11 @@ Source: `src/pixi/play.ts`
 
 ### GameHandle
 
-Controls for an application mounted by `play()`.
+Controls for an application mounted by `play()`. Returned by `play()`; not
+constructed directly. Use `runtime` for game controls and `handle.destroy()`
+for host teardown, or `runtime.quit()` for the player-facing quit path. Both
+paths finish app cleanup through the composed `closed` hook, but only
+`runtime.quit()` runs `hooks.quit`.
 
 ```ts
 export interface GameHandle<S extends GameState, A> {
@@ -21,11 +25,20 @@ export interface GameHandle<S extends GameState, A> {
 
 **Member details**
 
-- `destroy` — Tears down the runtime and destroys the app. Idempotent.
+- `app` — Pixi application created for this mount.
+- `session` — Session created or restored by the runtime.
+- `runtime` — Mounted runtime driving the game.
+- `destroy` — Calls `runtime.unmount()` (without `hooks.quit`) and destroys the app. Idempotent; resolves after teardown, `hooks.closed`, and `onClosed` complete.
 
 ### PlayOptions
 
-Options for `play()`. The wrapper creates the Pixi application and stage.
+Options for `play()`. Inherits `history`, `hooks`, `keyboard`, and
+`keyboardTarget` from `GameRuntimeOptions`, omits `game`, `initialState`,
+`stage`, and `viewport`, and adds application and container options. All
+fields are optional; `play` owns the application, canvas, resize tracking,
+and eventual app destruction. Pass a saved `history` to restore a level with
+its undo stack; otherwise `initialState` seeds a fresh session. Supply
+`viewport` to manage layout manually and disable automatic resize tracking.
 
 ```ts
 export interface PlayOptions<S extends GameState, A> extends Omit<
@@ -43,17 +56,62 @@ export interface PlayOptions<S extends GameState, A> extends Omit<
 **Member details**
 
 - `container` — Element the canvas is appended to. Defaults to `document.body`.
-- `resizeTo` — Resize target for the app. Defaults to `window`; use `null` for a fixed size.
-- `viewport` — Explicit viewport in app pixels. Defaults to the full app screen.
-- `background` — Host-owned canvas background color.
-- `onClosed` — Called after the runtime finished teardown and the app was destroyed.
+- `resizeTo` — Resize target for the Pixi application. Defaults to `window`; use `null` for a fixed 800×600 canvas or pass an element. Used only when `viewport` is omitted.
+- `viewport` — Explicit board area in app pixels. Defaults to the full app screen. Supplying it disables automatic resize tracking; the host calls `runtime.setViewport`.
+- `background` — Host-owned canvas background color passed to Pixi's `Application.init`.
+- `onClosed` — Called after the runtime finished teardown and the app was destroyed, after any `hooks.closed` callback.
 
 ## Functions
 
 ### play
 
-Convenience entry point: owns a Pixi application, creates a session from the
-game definition and initial state, and mounts a `GameRuntime`.
+Creates and initializes a Pixi `Application`, mounts a `GameRuntime` on its
+stage, and returns a `GameHandle`. Requires a document
+(`options.container.ownerDocument` or global `document`). `play`
+appends the canvas to `options.container ?? document.body` with
+`display: block`, uses the full app screen as the default viewport, and
+installs resize listeners unless `options.viewport` is supplied. The runtime
+restores its session from `options.history` when present; otherwise it uses
+`initialState`.
+
+Resize tracking is installed only when no explicit `viewport` is supplied:
+with the default `window` target, window resizes measure `innerWidth` and
+`innerHeight`; an element target measures `clientWidth` and `clientHeight`,
+also listens for window resizes, and uses a `ResizeObserver` when available
+to call `app.resize()` and resync the viewport; `resizeTo: null` uses a fixed
+800×600 canvas. With an explicit viewport, call
+`handle.runtime.setViewport(rect)` from host layout code.
+
+If construction or mounting fails after the application is created, the
+application is cleaned up before rejecting. The returned handle's `destroy()`
+calls `runtime.unmount()` (running `hooks.closed` but not `hooks.quit`) and
+destroys the app; both `runtime.quit()` and `handle.destroy()` invoke
+`onClosed` after teardown.
+
+**See also** — GameRuntime
+
+**See also** — GameHandle
+
+```ts
+import { play } from "rigidity/pixi";
+
+const handle = await play(pushGame, parseLevel(levelText), {
+  container: document.getElementById("app")!,
+  resizeTo: document.getElementById("app")!,
+  background: 0x0b1220,
+});
+handle.runtime.dispatch("right");
+await handle.destroy();
+```
+
+```ts
+// Restore a saved checkpoint with its undo stack:
+const restored = await play(pushGame, history[0], {
+  history,
+  container: document.getElementById("app")!,
+  keyboard: false,
+});
+```
 
 ```ts
 async function play<S extends GameState, A>(

@@ -8,7 +8,38 @@ Source: `src/pixi/input.ts`
 
 ### InputBindings
 
-Explicit keyboard bindings supplied by a presentation. There are no defaults.
+Explicit keyboard bindings owned by a presentation. No keys are bound
+implicitly, and keys are matched against `KeyboardEvent.key` exactly.
+
+This type only supplies bindings; the runtime applies a fixed event policy.
+Events that are already `defaultPrevented`, come from editable targets
+(`input`, `textarea`, `select`, contenteditable), or carry `ctrlKey`,
+`metaKey`, or `altKey` are ignored. Auto-repeated keydowns are accepted.
+Quit keys are checked before undo keys, then reset keys; a matching control
+key calls `preventDefault()` and starts the control action. Otherwise an
+action key calls `preventDefault()` and dispatches only while the runtime
+accepts game actions (`inputEnabled`); action keys while locked or unbound
+keys are not prevented.
+
+Undo, reset, and quit remain available while mounted and not closing, even
+during a running transition, so they can interrupt animations. Action keys
+wait until the transition and its hooks have settled.
+
+```ts
+import type { InputBindings } from "rigidity/pixi";
+
+const input: InputBindings<MyAction> = {
+  actions: {
+    ArrowLeft: "left",
+    ArrowRight: "right",
+    w: "up",
+    a: "left",
+  },
+  undo: ["z", "Z"],
+  reset: ["r", "R"],
+  quit: ["q", "Q"],
+};
+```
 
 ```ts
 export interface InputBindings<A> {
@@ -21,16 +52,16 @@ export interface InputBindings<A> {
 
 **Member details**
 
-- `actions` — `KeyboardEvent.key` values mapped to typed game actions.
-- `undo` — Keys that trigger `undo()`.
-- `reset` — Keys that trigger `reset()`.
-- `quit` — Keys that trigger `quit()`.
+- `actions` — `KeyboardEvent.key` values mapped to typed actions; action keys only dispatch while the runtime accepts game actions (`inputEnabled`).
+- `undo` — Keys that call `undo()`. Undo remains available while mounted and not closing, even during animations.
+- `reset` — Keys that call `reset()`. Reset remains available while mounted and not closing, even during animations.
+- `quit` — Keys that call `quit()`.
 
 ## Functions
 
 ### isEditableTarget
 
-True when keyboard input should be ignored because a text field has focus.
+True when `target` is an `input`, `textarea`, `select`, or contenteditable element, in which case runtime keyboard handling ignores the event.
 
 ```ts
 function isEditableTarget(target: EventTarget | null): boolean;

@@ -8,8 +8,24 @@ Source: `src/core/rules.ts`
 
 ### Delta
 
-An ordered delta describing an action's effect. Deltas are plain tagged
-objects; tags and payload fields are game-defined.
+One ordered effect returned by `Rules.step`. Deltas are plain tagged objects
+with game-defined tags and payload fields; they describe what happened
+rather than diffing state.
+
+A delta is not a state patch and is never required to change state: rules
+mutate the draft directly and return deltas separately. List order is
+presentation order. The default animator handles `transition`, `spawn`, and
+`despawn`; other tags are ignored unless a registered motion handles them,
+although any delta with a numeric `id` still triggers automatic tween
+bindings for changed numeric properties. Treat returned deltas as immutable.
+
+```ts
+const delta: Delta = { type: "transition", id: player.id, to: { pos: target } };
+if (isTransitionDelta(delta)) {
+  delta.id; // number
+  delta.to; // Record<string, unknown>
+}
+```
 
 ```ts
 export interface Delta {
@@ -20,7 +36,7 @@ export interface Delta {
 
 ### Entity
 
-A live object in a level state, with a stable numeric id and cell position.
+A live object in a level state.
 
 ```ts
 export interface Entity<T extends string = string> {
@@ -30,10 +46,21 @@ export interface Entity<T extends string = string> {
 }
 ```
 
+**Member details**
+
+- `id` — Unique within a state and stable across steps; assigned by `addEntity` or `nextEntityId`.
+- `type` — Game-defined entity kind used to select a visual definition.
+- `pos` — Cell coordinate. Treat it as a value and assign a fresh `Point` when moving.
+
 ### GameState
 
-Base state understood by the framework. Games extend it with arbitrary
-cloneable data; only `map` and `entities` are read by the framework.
+Base state consumed by the framework. Games extend it with arbitrary
+cloneable data; the framework only reads `map` and `entities`.
+
+State must be plain data that survives snapshotting and cloning: no Pixi
+display objects, DOM nodes, functions, or closures. `Session` clones the
+initial state before each step, so rules should look entities up by `id`
+rather than retaining object references across steps.
 
 ```ts
 export interface GameState {
@@ -44,11 +71,12 @@ export interface GameState {
 
 **Member details**
 
-- `map` — Walkable cells (`map[y][x] === true`); ragged rows are allowed.
+- `map` — Walkable cells indexed as `map[y][x]`; `true` means walkable. Rows may be ragged.
+- `entities` — Entities in the state. Each `id` must be unique.
 
 ### PropertyChange
 
-The previous and next value of one entity property.
+Value of one entity property before and after a state change.
 
 ```ts
 export interface PropertyChange {
@@ -59,8 +87,30 @@ export interface PropertyChange {
 
 ### Rules
 
-The logical rules of one game over its state type `S`. Rules mutate only
-the draft passed to `step`.
+Logical rules for one game. `step` receives a mutable clone of the current
+state and mutates only that draft; `isSolved` is a pure predicate over a
+state snapshot.
+
+A rules object is a plain, stateless implementation. `step` validates the
+action against the draft, mutates the draft only when accepting, and returns
+the ordered deltas describing the accepted change. Returning `null` rejects
+the action: the draft is discarded and no history, transition, or animation
+is produced. Returning an empty array accepts the action with no animated
+effects. Keep `step` deterministic so undo, replay, and tests are reliable;
+random values, time, DOM reads, and mutable module-level caches do not belong
+in it.
+
+`isSolved` is called on session creation and restoration, after each
+accepted dispatch, and after undo and reset. While it returns true the
+session refuses further dispatch, but undo and reset remain available.
+`clone` is used for the initial snapshot, each step draft, and restored
+snapshots; it defaults to lodash `cloneDeep`.
+
+Create instances with `defineRules`, which infers both generic parameters
+from the implementation object; the result is consumed by `createSession`,
+`restoreSession`, and `Game`.
+
+**See also** — defineRules
 
 ```ts
 export interface Rules<S extends GameState, A> {
@@ -72,15 +122,16 @@ export interface Rules<S extends GameState, A> {
 
 **Member details**
 
-- `step` — Applies one action to a mutable draft of the state. Returns `null` when the action is rejected, otherwise the ordered deltas produced by the action (possibly empty).
-- `isSolved` — Returns true when the level is complete and no further actions are accepted.
-- `clone` — Snapshot function; defaults to lodash `cloneDeep`.
+- `step` — Applies one typed action to a mutable draft of the state. Returns `null` to reject the action with no history entry or transition; otherwise mutates `draft` to the accepted end state and returns the ordered deltas describing the change (possibly empty). Validate before mutating so a late failure cannot leave a half-applied draft; the session discards drafts on `null`, but keeping validation first makes rules easier to read and test.
+- `isSolved` — Returns whether the state is complete. Called on session creation and restoration, after every accepted step, and after undo and reset. A solved session rejects further dispatch, while undo and reset remain available and may make the session unsolved again.
+- `clone` — Produces an independent snapshot for storage and drafts. Defaults to lodash `cloneDeep`, which handles plain objects, arrays, and Pixi `Point` instances. Provide a custom clone for non-plain cloneable data or when a faster specialized copy is useful; returned snapshots must not share mutable containers with the source.
 
 ### TransitionDelta
 
-Conventional generic transition delta. `to` maps entity properties to their
-target values; `pos` is in cell coordinates and any other key can be tweened
-by a view binding declared with `EntityView.tween`.
+Conventional delta for moving an entity or tweening its properties. `to`
+maps entity property names to target values: `pos` is a cell coordinate, and
+any other numeric key can be tweened through a matching `EntityVisual.tween`
+binding.
 
 ```ts
 export interface TransitionDelta extends Delta {
@@ -90,9 +141,16 @@ export interface TransitionDelta extends Delta {
 }
 ```
 
+**Member details**
+
+- `id` — Target entity id.
+- `to` — Target property values. `pos` is a cell coordinate; other numeric keys are matched to visual `tween` bindings.
+
 ### UpdateDelta
 
-Conventional delta for changed non-position entity properties.
+Conventional delta reporting changed non-position entity properties. Undo
+and reset derive it from state diffs; rules may also emit it for changes not
+covered by `transition`.
 
 ```ts
 export interface UpdateDelta extends Delta {
@@ -102,15 +160,51 @@ export interface UpdateDelta extends Delta {
 }
 ```
 
+**Member details**
+
+- `id` — Target entity id.
+- `changes` — Changed property names mapped to their before and after values.
+
 ## Functions
 
 ### defineRules
 
-Identity helper that gives a typed `Rules` object without changing its runtime value.
+Creates a `Rules<S, A>` from an implementation object, returning `rules`
+unchanged while inferring `S` and `A` from the object's methods. The result
+is the rules object accepted by `createSession`, `restoreSession`, and
+`Game`. This is the preferred way to define rules; there is no base class or
+rule registry.
 
-**Parameters**
+**See also** — Rules
 
-- `rules` — The rules implementation.
+```ts
+import {
+  defineRules,
+  entitiesOfType,
+  entityById,
+  isWalkable,
+  samePos,
+  stepPos,
+  type Direction,
+} from "rigidity/core";
+
+const pushRules = defineRules<PushState, Direction>({
+  step(draft, direction) {
+    const player = entityById(draft, draft.playerId);
+    if (!player) return null;
+    const target = stepPos(player.pos, direction);
+    if (!isWalkable(draft.map, target)) return null;
+    player.pos = target;
+    return [{ type: "transition", id: player.id, to: { pos: target } }];
+  },
+  isSolved(state) {
+    const goals = entitiesOfType(state, "goal");
+    return entitiesOfType(state, "box").every((box) =>
+      goals.some((goal) => samePos(box.pos, goal.pos)),
+    );
+  },
+});
+```
 
 ```ts
 function defineRules<S extends GameState, A>(rules: Rules<S, A>): Rules<S, A>;
@@ -118,7 +212,7 @@ function defineRules<S extends GameState, A>(rules: Rules<S, A>): Rules<S, A>;
 
 ### isTransitionDelta
 
-Type guard for conventional `transition` deltas.
+Checks for `type: "transition"`, a numeric `id`, and a non-null object `to`; it does not validate individual targets.
 
 ```ts
 function isTransitionDelta(delta: Delta): delta is TransitionDelta;
@@ -126,7 +220,7 @@ function isTransitionDelta(delta: Delta): delta is TransitionDelta;
 
 ### isUpdateDelta
 
-Type guard for conventional `update` deltas.
+Checks for `type: "update"`, a numeric `id`, and a non-null object `changes`.
 
 ```ts
 function isUpdateDelta(delta: Delta): delta is UpdateDelta;

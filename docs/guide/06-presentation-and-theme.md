@@ -1,6 +1,6 @@
 # 6. Presentation, projection, and layers
 
-`Presentation<S, A>` is the visual half of a `Game<S, A>`. It describes how the board is projected onto screen pixels, how entities are drawn, which layers paint the scene, how transitions are animated, and which keys are bound to typed actions. This chapter covers the top-level shape, projection, the default layer stack, and viewport layout.
+`Presentation<S, A>` is the visual half of a `Game<S, A>`. It describes how the board is projected onto screen pixels, how entities are drawn, which layers paint the scene, how transitions are animated, which keys are bound to typed actions, and which lifecycle callbacks wrap a scene. Every field is optional, so a small game can rely on the defaults while a custom one replaces only what it needs.
 
 ## The presentation object
 
@@ -15,9 +15,9 @@ interface Presentation<S extends GameState, A> {
 }
 ```
 
-Every field is optional, and each has a useful default:
+Each field has a useful default:
 
-- `projection` maps logical cells to pixel rectangles. The default fits and centers the grid in the viewport.
+- `projection` maps logical cells to pixel rectangles. The default `fitProjection()` fits and centers the grid in the viewport.
 - `entityVisuals` maps an entity `type` to an `EntityVisual` factory or sprite spec. Missing types draw nothing.
 - `layers` is the ordered, bottom-to-top scene stack. The default is `[boardLayer(), entityLayer()]`.
 - `animator` is the transition animator. The default handles movement, property tweens, spawn, and despawn.
@@ -58,12 +58,7 @@ function cellRect(projection: Projection, x: number, y: number): Rect;
 function cellCenter(projection: Projection, x: number, y: number): Offset;
 ```
 
-A projection is plain data created with `createProjection(origin, scaleX, scaleY)`:
-a cell boundary `(x, y)` maps to `origin + (x, y) * (scaleX, scaleY)`.
-`cellWidth` and `cellHeight` are derived getters (`Math.abs(scaleX/Y)`), and
-`cellRect`/`cellCenter` are derived helpers over the same data. Negative
-`scaleX`/`scaleY` mirror horizontally or vertically. The runtime evaluates the projection from the current viewport
-and grid extent, so it follows both the board size and map dimensions.
+A projection is plain data created with `createProjection(origin, scaleX, scaleY)`: a cell boundary `(x, y)` maps to `origin + (x, y) * (scaleX, scaleY)`. `cellWidth` and `cellHeight` are derived getters (`Math.abs(scaleX)` and `Math.abs(scaleY)`), and `cellRect`/`cellCenter` are derived helpers over the same data. Negative `scaleX` or `scaleY` mirrors horizontally or vertically. The runtime evaluates the projection from the current viewport and grid extent, so it follows both the board size and map dimensions.
 
 Built-ins:
 
@@ -81,7 +76,7 @@ projection: reflectProjection(
 
 - `translateProjection(factory, { x, y })` adds to `origin`.
 - `scaleProjection(factory, factor, pivot?)` scales `origin` around a pixel pivot and multiplies `scaleX`/`scaleY`; the default pivot is the viewport center.
-- `reflectProjection(factory, "x" | "y", pivot?)` negates the corresponding scale and places `origin` on the other side of the axis.
+- `reflectProjection(factory, "x" | "y", pivot?)` mirrors along that axis by negating the corresponding scale and reflecting `origin` across the axis through the pivot (default: viewport center).
 
 A projection maps cell rectangles, not artwork orientation. If a game wants mirrored sprites as well, that is a transform inside a visual or layer.
 
@@ -96,13 +91,13 @@ When the scene mounts, and whenever `setViewport(rect)` is called, the runtime:
 3. moves each entity host to the projected cell rectangle origin;
 4. re-sorts entity hosts using projected rows.
 
-Views and layers receive pixel geometry through `layout`; there is no scaled board container and no `cellWidth` baked into views.
+When a transition changes the map's column or row count, the runtime also recomputes the projection and lays out layers and visuals before reconciling hosts. Layers and visuals receive pixel geometry through `layout`; there is no scaled board container and no `cellWidth` baked into views.
 
 `play()` uses the full application screen as the viewport and tracks window or element resizes by default. With `GameRuntime`, the host calls `setViewport(rect)` from its own resize handler. Passing an explicit `viewport` to `play()` also leaves resize tracking to the host.
 
 ## The layer stack
 
-`Presentation.layers` is an ordered array painted bottom to top. It removes the need for exported `*_Z` constants and separate overlay concepts. The built-in stack is:
+`Presentation.layers` is an ordered array painted bottom to top. It removes the need for exported z-index constants and separate overlay concepts. The built-in stack is:
 
 ```ts
 layers: [
@@ -111,7 +106,7 @@ layers: [
 ];
 ```
 
-Custom entries are ordinary `Layer` definitions; a light mask, trace, background, or tooltip is just another layer placed in the array. Layers can be inserted between multiple entity layers as well. See [chapter 8](./08-overlays-and-layers.md).
+Custom entries are ordinary `Layer` definitions; a light mask, trace, background, or tooltip is just another layer placed in the array. Layers can also be inserted between multiple entity layers. See [chapter 8](./08-overlays-and-layers.md).
 
 ## Input in the presentation
 
@@ -168,8 +163,6 @@ Nothing in a presentation mutates state. `GameRuntime` reads it when mounting, p
 ## Common mistakes
 
 - **Zero-sized container in `play()`.** If the host element has no CSS size, resize measurements are zero. Give it explicit dimensions.
-- **Forgetting `setViewport`.** `GameRuntime` does not watch the window; call `setViewport(rect)` when your host layout changes. `play()` tracks resizes unless an explicit viewport is supplied.
+- **Forgetting `setViewport`.** `GameRuntime` does not watch the window; call `setViewport(rect)` when the host layout changes. `play()` tracks resizes unless an explicit viewport is supplied.
 - **Expecting a missing view to draw something.** Entity types without an entry in `entityVisuals` draw nothing; the framework does not invent placeholder graphics.
 - **Putting colors, fonts, or timings in a global theme.** Those belong to the specific layer options, entity visuals, animator options, and host page CSS.
-
-Next, [chapter 7](./07-entity-views.md) covers `EntityVisual` definitions and tween bindings.

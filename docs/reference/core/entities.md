@@ -8,7 +8,8 @@ Source: `src/core/entities.ts`
 
 ### addEntity
 
-Appends an entity with a freshly assigned id and returns the created entity.
+Copies `entity`, assigns the next fresh id, appends the copy to
+`state.entities`, and returns it. `state` is mutated in place.
 
 ```ts
 function addEntity<S extends GameState, E extends Omit<Entity, "id">>(
@@ -19,7 +20,7 @@ function addEntity<S extends GameState, E extends Omit<Entity, "id">>(
 
 ### entitiesAt
 
-Returns every entity currently occupying a cell.
+Returns entities whose `pos` equals `pos`, in state order.
 
 ```ts
 function entitiesAt<E extends Entity>(state: { entities: readonly E[] }, pos: Point): E[];
@@ -27,7 +28,7 @@ function entitiesAt<E extends Entity>(state: { entities: readonly E[] }, pos: Po
 
 ### entitiesOfType
 
-Returns all entities of a given type, narrowing their `type` field.
+Returns entities whose `type` equals `type`, with their `type` field narrowed to `T`.
 
 ```ts
 function entitiesOfType<E extends Entity, T extends string>(
@@ -38,7 +39,7 @@ function entitiesOfType<E extends Entity, T extends string>(
 
 ### entityById
 
-Finds an entity by its stable id.
+Finds the entity whose `id` equals `id`, or returns `undefined`.
 
 ```ts
 function entityById<E extends Entity>(
@@ -49,7 +50,7 @@ function entityById<E extends Entity>(
 
 ### findEntities
 
-Returns all entities matching a predicate.
+Returns all entities matching `predicate`, in state order.
 
 ```ts
 function findEntities<E extends Entity>(
@@ -60,7 +61,7 @@ function findEntities<E extends Entity>(
 
 ### findEntity
 
-Returns the first entity matching a predicate.
+Returns the first entity matching `predicate`, or `undefined`.
 
 ```ts
 function findEntity<E extends Entity>(
@@ -71,7 +72,7 @@ function findEntity<E extends Entity>(
 
 ### nextEntityId
 
-Returns an id greater than every id currently in the list.
+Returns an id greater than every id in `entities`, starting from 1 for an empty list.
 
 ```ts
 function nextEntityId(entities: readonly Entity[]): number;
@@ -79,7 +80,7 @@ function nextEntityId(entities: readonly Entity[]): number;
 
 ### removeEntity
 
-Removes an entity by id and returns it, or `undefined` when absent.
+Removes the first entity with `id` from `state.entities` in place and returns it, or `undefined` when absent.
 
 ```ts
 function removeEntity<E extends Entity>(

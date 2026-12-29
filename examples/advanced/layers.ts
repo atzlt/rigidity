@@ -17,7 +17,7 @@ function darken(color: number, amount: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
-/** Maps a floor cell color to the quieter background tint. */
+/** Darkens a floor cell color to the backdrop tint behind the board. */
 export function backdropTint(cellColor: number): number {
   return darken(cellColor, 0.32);
 }

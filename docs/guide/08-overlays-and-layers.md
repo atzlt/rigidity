@@ -1,6 +1,6 @@
 # 8. Layers and shared context
 
-Some visuals do not belong to one entity: floor and grid drawing, darkness masks, reachable-cell hints, traces, tooltips, or background patterns. Rigidity models all of these as **layers**. There is no separate overlay concept and no global z-index band table.
+Some visuals do not belong to one entity: floor and grid drawing, darkness masks, reachable-cell hints, traces, tooltips, or background patterns. Rigidity models all of these as **layers**. Array order is the paint order, and custom layers are ordinary objects with the same lifecycle, so there is no separate overlay concept and no global z-index band table.
 
 ## The layer stack
 
@@ -18,10 +18,10 @@ layers: [
 ```
 
 - Array order is paint order. The first root is drawn at the back; the last is drawn on top.
-- A custom layer is `{ create(ctx): Layer }`; the runtime calls `create` once on mount, adds `layer.root` in stack order, then calls `layout` once to paint it, and destroys it on teardown.
+- A custom layer is `{ create(ctx): Layer }`; the runtime calls `create` once on mount, adds `layer.root` in stack order, then calls `layout` once after all layers are created to paint it, and destroys it on teardown.
 - `boardLayer(options?)` is a built-in custom layer that fills walkable cells and draws grid lines from `state.map` using the current projection. Its style options live on the layer; passing no options uses readable defaults.
 - `entityLayer(options?)` is the runtime-backed built-in layer that displays a selected subset of entity visuals. See below.
-- Calling `presentation` without `layers` uses `[boardLayer(), entityLayer()]`. Passing `layers: []` paints no layers at all.
+- Omitting `layers` from a presentation uses `[boardLayer(), entityLayer()]`. Passing `layers: []` paints no layers at all.
 
 ## The `Layer` contract
 
@@ -36,16 +36,16 @@ interface Layer<S extends GameState, A> {
 
 The runtime calls:
 
-- `create(ctx)` once on mount. Allocate the persistent containers and graphics here; do not draw pixel geometry yet.
-- `layout(projection)` once on mount, after all layers have been created, and again whenever the viewport or grid extent changes. Draw pixel geometry at logical cell positions here.
-- `update(state, transition)` only for layers that must repaint when the state changes within the same mounted runtime. It is called on mount with `(state, undefined)`, during reconcile with `(afterState, transition)`, and during finalize with `(afterState, undefined)`. Transition-aware drawing can differ while an animation is running versus after it settles. A layer whose appearance only changes with the projection, or whose state changes are handled by the animator and a fresh runtime mount, can omit it.
-- `destroy()` before the runtime destroys `layer.root`. Release non-container resources here.
+- `create(ctx)` once on mount. Allocate persistent containers and graphics here, and publish any shared handles; do not draw pixel geometry yet.
+- `layout(projection)` once on mount after all layers have been created, and again whenever the viewport or grid extent changes. Draw pixel geometry at logical cell positions here using `ctx.projection` and the live `ctx.state`.
+- `update(state, transition)` only for layers that must repaint when state changes within the same mounted runtime. It is called on mount after `layout` with `(state, undefined)`, during reconcile with `(afterState, transition)`, and during finalize with `(afterState, undefined)`. Transition-aware drawing can differ while an animation is running versus after it settles. A layer whose appearance only changes with the projection, or whose state changes are handled by the animator and a fresh runtime mount, can omit it.
+- `destroy()` before the runtime destroys `layer.root`. Release non-container resources and shared-context entries here; do not destroy `root` yourself.
 
 `root` is added directly to the runtime's stage root in screen coordinates. Layers must not assume a board-local coordinate system; use `cellRect(ctx.projection, x, y)` for all cell placement.
 
 ## Built-in board layer
 
-`boardLayer(options?)` is an ordinary `Layer` implementation. Options include `fill`, `gridColor`, `gridAlpha`, and `gridWidth`. It reads `state.map` and `ctx.projection` on mount, update, and layout, so it follows board extent and viewport changes.
+`boardLayer(options?)` is an ordinary `Layer` implementation. Options include `fill`, `gridColor`, `gridAlpha`, and `gridWidth`. It reads `state.map` and `ctx.projection` in both `update` and `layout`, so it follows board extent, state changes, and viewport changes.
 
 If a game wants a different board style or no board, replace or omit it:
 
@@ -72,7 +72,7 @@ Each entity layer instance:
 
 - owns a `Container` whose children are runtime-managed entity hosts;
 - creates, updates, and destroys visuals for entities matching `include` (default: all entities);
-- positions hosts from the projection and sorts them by projected row, then `visual.order`, then state order;
+- positions hosts from the projection and sorts them by projected row, then `visual.order`, then state order, then id;
 - runs `visual.layout(projection)` when the projection changes;
 - keeps a removed host until animation finalizes, then destroys it.
 
@@ -97,7 +97,7 @@ Rules for membership:
 
 ## Custom layer example
 
-A full-cell shading layer driven by state state is just a custom layer:
+A full-cell shading layer driven by state is just a custom layer:
 
 ```ts
 function shadeLayer(): LayerDefinition<MyState, MyAction> {
@@ -142,14 +142,13 @@ All visuals, layers, and animators receive the runtime's `VisualContext.shared` 
 - cached textures or graphics keyed by a symbol;
 - small helper objects scoped to one mounted runtime.
 
-The map is reset when a new runtime mounts, so separate levels/apps do not leak shared handles. Cleanup in `destroy` should remove entries it owns when necessary. Do not store game state in `shared`; state belongs in the session.
+The map is reset when a new runtime mounts, so separate levels and applications do not leak shared handles. Cleanup in `destroy` should remove entries it owns when necessary. Do not store game state in `shared`; state belongs in the session.
 
 ## Common mistakes
 
+- **Drawing in `create` instead of `layout`.** `create` should allocate persistent objects; `layout` paints pixel geometry from the projection and live state. A layer that draws in `create` will not be redrawn when the projection changes.
 - **Using fixed board pixel coordinates.** Always derive cell positions from `cellRect(ctx.projection, x, y)`; a layer is in screen pixels and must respond to `layout`.
 - **Assuming one entity layer.** Multiple entity layers are ordinary stack entries; use `include` predicates as a partition.
-- **Drawing a shadow/overlay through a special API.** Use a custom layer and place it in the stack where it belongs.
+- **Drawing a shadow or overlay through a special API.** Use a custom layer and place it in the stack where it belongs.
 - **Mutating state from a layer.** Layers read state and transitions; they do not change game state.
 - **Forgetting `layout`.** A layer that draws from cached projection geometry will look stale after resize or cell-size changes unless it redraws in `layout`.
-
-Next, [chapter 9](./09-animation.md) covers the default animator and its extension registry.

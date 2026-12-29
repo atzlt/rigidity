@@ -8,9 +8,87 @@ Source: `src/pixi/runtime.ts`
 
 ### GameRuntime
 
-Mounts a session's visuals into a host stage. Handles input, projection,
-layers, entity visual reconciliation, animation, presentation lifecycle, and
-runtime hooks; the host owns the Pixi Application and any HUD.
+Connects one `Game<S, A>` to a host Pixi stage for one level. Owns the
+session, projection, ordered layer stack, custom layers, entity hosts and
+visuals, animator, keyboard listener, generation-based interruption, and
+presentation lifecycle and hooks. It does not own the Pixi `Application`,
+stage lifecycle, background, HUD, or resize observation; the host updates
+the viewport with `setViewport()`.
+
+**Lifecycle.** Construct one runtime per level with `new GameRuntime(...)`;
+the session is created or restored synchronously in the constructor and the
+stage is not touched until `mount()`. `mount()` builds layers and visuals,
+computes the projection, adds the scene root to the stage, attaches
+keyboard input, awaits presentation `lifecycle.enter`, then awaits
+`hooks.start` before enabling input. Each call to `dispatch`, `undo`, or
+`reset` updates the session synchronously and starts an asynchronous
+pipeline: reconcile entity hosts and custom layers, await
+`animator.play(transition)`, finalize cleanup, await `hooks.transition`, and
+for a solved `step` transition await `presentation.lifecycle.solved` then
+`hooks.solved`. Observe completion through hooks or `inputEnabled`.
+
+**Control gating.** `inputEnabled` is true only while mounted, past
+`enter`/`start`, idle, not closing, and unsolved; `dispatch` returns `null`
+otherwise and keyboard action keys do nothing. Undo, reset, and quit remain
+available while mounted and not closing, including during animation.
+Starting undo or reset while busy cancels the current animation, increments
+the generation so the superseded pipeline skips remaining cleanup and
+hooks, and starts the new transition immediately. A pending async hook
+promise is not forcibly aborted, so side effects after its await may still
+occur. A `play` promise from an animator that never settles keeps actions
+locked indefinitely.
+
+**Teardown.** `quit()` is the player-facing path: it cancels animation,
+runs `hooks.quit` and presentation `lifecycle.leave` concurrently, destroys
+the scene, then runs `hooks.closed`. `unmount()` skips `hooks.quit` and runs
+`leave`, destroys the scene, then runs `closed`. Both are idempotent and
+share the close promise; neither destroys the host stage or application.
+Hooks and lifecycle errors are caught and logged so teardown and later
+stages still run.
+
+Construct one `GameRuntime` per level when the host already owns a Pixi
+application, or use `play()` to create a standalone application and runtime
+together.
+
+**See also** — play
+
+**See also** — GameHooks
+
+**See also** — PresentationLifecycle
+
+```ts
+import { GameRuntime } from "rigidity/pixi";
+
+const runtime = new GameRuntime<MyState, MyAction>({
+  game: myGame,
+  initialState,
+  stage: app.stage,
+  viewport: { x: 0, y: 0, width: 640, height: 480 },
+  hooks: {
+    transition(_transition, { session }) {
+      updateHud(session);
+    },
+  },
+});
+
+await runtime.mount();
+runtime.dispatch("right");
+runtime.undo();
+runtime.reset();
+runtime.setViewport({ x: 0, y: 0, width: 800, height: 500 });
+await runtime.quit();
+```
+
+```ts
+// Restore a level with its undo stack from a saved history:
+const restored = new GameRuntime<MyState, MyAction>({
+  game: myGame,
+  initialState: history[0],
+  history,
+  stage: app.stage,
+  viewport: { x: 0, y: 0, width: 640, height: 480 },
+});
+```
 
 ```ts
 export class GameRuntime<S extends GameState, A>
@@ -20,7 +98,7 @@ export class GameRuntime<S extends GameState, A>
 
 #### session
 
-The session driven by this runtime.
+Session created or restored in the constructor.
 
 ```ts
 readonly session: Session<S, A>;
@@ -28,7 +106,10 @@ readonly session: Session<S, A>;
 
 #### constructor
 
-Creates a runtime; call `mount()` to build the scene and attach input.
+Creates a runtime and its session from `options.game.rules` and either
+`options.history` (restored) or `options.initialState` (fresh). The stage
+is not touched until `mount()`. Throws when the history is empty or session
+construction (`rules.clone`, `rules.isSolved`) fails.
 
 ```ts
 constructor(options: GameRuntimeOptions<S, A>);
@@ -36,7 +117,7 @@ constructor(options: GameRuntimeOptions<S, A>);
 
 #### state
 
-The current state of the underlying session.
+Current session state snapshot (`session.state`).
 
 ```ts
 get state(): S;
@@ -44,7 +125,7 @@ get state(): S;
 
 #### status
 
-The current completion status of the underlying session.
+Current session status (`session.status`).
 
 ```ts
 get status(): "unsolved" | "solved";
@@ -52,7 +133,7 @@ get status(): "unsolved" | "solved";
 
 #### inputEnabled
 
-True while the runtime can accept game actions (mounted, started, idle, unsolved).
+True while `dispatch` can accept a game action: mounted, presentation `enter` and `hooks.start` settled, idle, not closing, and unsolved. Undo, reset, and quit are not gated by this property.
 
 ```ts
 get inputEnabled(): boolean;
@@ -60,7 +141,7 @@ get inputEnabled(): boolean;
 
 #### currentViewport
 
-The viewport rectangle currently used to lay out the board.
+Viewport rectangle currently used to compute the projection. Treat the returned object as read-only.
 
 ```ts
 get currentViewport(): Readonly<Rect>;
@@ -68,7 +149,7 @@ get currentViewport(): Readonly<Rect>;
 
 #### projection
 
-The active logical-to-screen projection.
+Active projection computed for the current viewport and grid extent; updated at mount, on `setViewport`, and when map dimensions change.
 
 ```ts
 get projection(): Projection;
@@ -76,7 +157,7 @@ get projection(): Projection;
 
 #### entity
 
-Live handle for an entity id, if it currently has a visual host.
+Live handle for `entityId`, including visuals pending removal until finalize, or `undefined` when no entity layer matched the entity.
 
 ```ts
 entity(entityId: number): EntityHandle<S, A> | undefined;
@@ -84,7 +165,20 @@ entity(entityId: number): EntityHandle<S, A> | undefined;
 
 #### dispatch
 
-Applies a game action. Returns null when rejected or while an animation is pending.
+Applies `action` through the session and starts its transition pipeline
+without awaiting it. Returns `null` when `inputEnabled` is false or the
+rules reject the action; otherwise the state updates synchronously and the
+accepted `Transition` is returned. Observe completion through hooks or
+`inputEnabled`.
+
+```ts
+const transition = runtime.dispatch("right");
+if (!transition) {
+  // Rejected by rules, not mounted/started, busy, closing, or solved.
+  return;
+}
+// runtime.state already reflects the accepted change.
+```
 
 ```ts
 dispatch(action: A): Transition<S, A> | null;
@@ -92,7 +186,17 @@ dispatch(action: A): Transition<S, A> | null;
 
 #### undo
 
-Undoes the last state change, interrupting an in-flight transition if needed.
+Pops one session state and starts its `undo` transition without awaiting
+it. Returns `null` when the runtime is not mounted or is closing, or when
+history has only the initial state. Allowed while busy: cancels the active
+animation, increments the generation so the superseded pipeline skips
+remaining cleanup and hooks, and starts reconciling/finalizing the restored
+state. State updates synchronously.
+
+```ts
+runtime.dispatch("right");
+runtime.undo(); // allowed even while the move is still animating
+```
 
 ```ts
 undo(): Transition<S, A> | null;
@@ -100,7 +204,15 @@ undo(): Transition<S, A> | null;
 
 #### reset
 
-Resets to the initial state, interrupting an in-flight transition if needed.
+Appends the session's initial state to history and starts its `reset`
+transition without awaiting it. Returns `null` only when the runtime is not
+mounted or is closing; the session reset itself always produces a
+transition. Allowed while busy and supersedes the active transition like
+`undo()`. State updates synchronously.
+
+```ts
+runtime.reset(); // appends the reset entry to session history in place
+```
 
 ```ts
 reset(): Transition<S, A> | null;
@@ -108,7 +220,11 @@ reset(): Transition<S, A> | null;
 
 #### setViewport
 
-Updates the host-provided board area and rebuilds the projection.
+Replaces the viewport rectangle, recomputes the projection from the
+current session state and grid extent, and lays out layers and visuals.
+Safe before `mount()` (the viewport is stored for scene construction). If
+a transition animation is running, it is cancelled; the pending transition
+still proceeds to cleanup and hooks.
 
 ```ts
 setViewport(viewport: Rect): void;
@@ -116,7 +232,11 @@ setViewport(viewport: Rect): void;
 
 #### mount
 
-Builds the scene, attaches input, and runs the presentation enter + start hooks. Idempotent.
+Builds layers and visuals, adds the scene root to the stage, attaches
+keyboard input, awaits presentation `lifecycle.enter`, then awaits
+`hooks.start` before enabling input. Idempotent: repeated calls return the
+same promise, and a call after close resolves immediately. Scene
+construction failures clean up and rethrow.
 
 ```ts
 mount(): Promise<void>;
@@ -124,7 +244,11 @@ mount(): Promise<void>;
 
 #### quit
 
-Requests quit: runs quit hook and presentation leave, then tears down.
+Player quit path. Marks the runtime closing, disables input, cancels active
+animation, runs `hooks.quit` and presentation `lifecycle.leave`
+concurrently, destroys the scene, then runs `hooks.closed`. Idempotent and
+returns the shared close promise; calling `unmount()` while quitting
+returns the same promise without running `hooks.quit`.
 
 ```ts
 quit(): Promise<void>;
@@ -132,7 +256,11 @@ quit(): Promise<void>;
 
 #### unmount
 
-Tears down views, input, and layers, then runs the closed hook. Idempotent.
+Host-facing teardown. Marks the runtime closing, disables input, cancels
+active animation, runs presentation `lifecycle.leave`, destroys visuals,
+layers, and the root, then runs `hooks.closed`. Does not run `hooks.quit`
+or destroy the host stage. Idempotent; if `quit()` already started, returns
+its promise.
 
 ```ts
 unmount(): Promise<void>;
@@ -142,7 +270,7 @@ unmount(): Promise<void>;
 
 ### GameContext
 
-Session and runtime passed to lifecycle hooks and presentation callbacks.
+Session and runtime passed to runtime hooks and presentation lifecycle callbacks.
 
 ```ts
 export interface GameContext<S extends GameState, A> {
@@ -151,9 +279,53 @@ export interface GameContext<S extends GameState, A> {
 }
 ```
 
+**Member details**
+
+- `session` — The runtime's session; read current state and completion status from it.
+- `runtime` — The mounted runtime, for entity handles, controls, and actions such as calling `quit()`.
+
 ### GameHooks
 
-Optional runtime lifecycle callbacks; each may be synchronous or asynchronous.
+Host lifecycle callbacks. Pass them on `GameRuntimeOptions` or
+`PlayOptions`. Each hook is optional, may be synchronous or asynchronous,
+and is awaited by the runtime. Errors are logged as
+`rigidity: <name> hook failed` without aborting later stages.
+
+Ordering: `start` runs after mount and presentation `enter`, before input is
+enabled; `transition` runs after animation and cleanup for every accepted
+step, undo, or reset, before any solved presentation; `solved` runs only for
+a solved `step` transition, after `presentation.lifecycle.solved`; `quit`
+runs when `quit()` cancels animation and begins teardown, concurrently with
+presentation `leave`; `closed` runs after the scene is destroyed for both
+`quit()` and `unmount()`.
+
+Async hooks delay readiness, idle, or teardown accordingly: `start` delays
+input, `transition` and `solved` keep actions locked, `quit` and `leave`
+delay scene destruction, and `closed` delays the close promise. A superseded
+pipeline ignores its later stages, but a hook promise already running is not
+aborted and may still perform side effects after its await. Use
+`PresentationLifecycle` for board visuals shared with the workbench and
+`GameHooks` for host HUD, audio, analytics, persistence, and navigation.
+
+```ts
+import type { GameHooks } from "rigidity/pixi";
+
+const hooks: GameHooks<MyState, MyAction> = {
+  start() {
+    statusEl.textContent = "Playing";
+  },
+  transition(_transition, { session }) {
+    statusEl.textContent =
+      session.status === "solved" ? "Solved!" : `Turns: ${session.historyLength}`;
+  },
+  solved() {
+    unlockNextLevel();
+  },
+  closed() {
+    statusEl.textContent = "Closed";
+  },
+};
+```
 
 ```ts
 export interface GameHooks<S extends GameState, A> {
@@ -167,15 +339,26 @@ export interface GameHooks<S extends GameState, A> {
 
 **Member details**
 
-- `start` — After mount and presentation `enter`, before input is enabled.
-- `transition` — After each step, undo, or reset has been applied and animated.
-- `solved` — After the solved presentation has finished.
-- `quit` — Immediately when quit is requested, before teardown. Cancels animations.
-- `closed` — After input is detached, visuals are destroyed, and cleanup is done.
+- `start` — Runs after the scene is mounted and presentation `enter` finishes, before input is enabled; an async hook delays readiness and actions dispatched inside it return `null`.
+- `transition` — Runs after every accepted step, undo, or reset has finished animating and cleanup, before any solved presentation; actions remain locked until it settles.
+- `solved` — Runs after a solved `step` transition's `hooks.transition` and presentation `lifecycle.solved` finish; does not fire for undo or reset.
+- `quit` — Runs when `quit()` begins, after active animation is cancelled and before teardown; runs concurrently with presentation `leave`.
+- `closed` — Runs after input is detached, the scene visuals and layers are destroyed, and the root is removed; runs for both `quit()` and `unmount()`.
 
 ### GameRuntimeOptions
 
-Constructor options for `GameRuntime`. The host owns the stage and HUD.
+Constructor options for `GameRuntime`. The host owns the stage, application,
+background, HUD, and resize observation. The runtime adds only its own scene
+root to `stage` and leaves unrelated stage children and application size
+untouched; `viewport` is copied and can be changed later with
+`setViewport()`.
+
+Supply either a fresh `initialState` or a saved `history` from initial to
+current. When `history` is supplied, the runtime builds its session with
+`restoreSession(game.rules, history)` and ignores `initialState`, preserving
+the saved current state, undo stack, and recomputed solved status. Session
+creation runs in the constructor and throws before `mount()` if `history` is
+empty or `rules.clone`/`rules.isSolved` fails.
 
 ```ts
 export interface GameRuntimeOptions<S extends GameState, A> {
@@ -192,18 +375,20 @@ export interface GameRuntimeOptions<S extends GameState, A> {
 
 **Member details**
 
-- `history` — Saved session history from initial to current. When supplied, the runtime restores its session from this history instead of starting fresh from `initialState`.
-- `stage` — Host Pixi container the scene is mounted into.
-- `viewport` — Area of the stage in stage-local pixels used by the projection.
-- `hooks` — Optional runtime lifecycle hooks.
-- `keyboard` — Attach keyboard controls. Defaults to true.
-- `keyboardTarget` — Element/window that receives keyboard listeners. Defaults to `window`.
+- `game` — Game definition supplying rules, presentation, and presentation defaults.
+- `initialState` — State used to create a fresh session when `history` is omitted; cloned by the session and ignored when `history` is supplied.
+- `history` — Saved session history from initial to current. When supplied, the constructor restores its session with `restoreSession(game.rules, history)` instead of creating one from `initialState`, preserving the current state, undo stack, and recomputed status.
+- `stage` — Host Pixi container the scene root is added to; unrelated children and application size are left untouched.
+- `viewport` — Initial board area in stage-local pixels used by the projection; copied by the runtime and updated through `setViewport`.
+- `hooks` — Optional runtime lifecycle callbacks; no hooks run when omitted.
+- `keyboard` — Attach the runtime's `keydown` listener on mount. Defaults to true.
+- `keyboardTarget` — Event target for keyboard listeners. Defaults to `window` when available, otherwise no listener is attached.
 
 ## Type aliases
 
 ### Awaitable
 
-A value that may be returned directly or through a promise.
+A value returned synchronously or through a promise.
 
 ```ts
 export type Awaitable<T> = T | Promise<T>;

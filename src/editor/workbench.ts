@@ -6,49 +6,56 @@ import type { GameState } from "../core";
 import type { Game } from "../pixi";
 import { play, type GameHandle, type GameHooks } from "../pixi";
 
-/** Text representation of a level, used by the workbench. */
+/**
+ * Text parser and optional printer for levels in the workbench. `parse` turns
+ * editor text into an initial game state; `stringify` is optional and is not
+ * used by the default workbench UI.
+ */
 export interface LevelFormat<S extends GameState = GameState> {
-  /** Parses level text into an initial game state. */
+  /** Parses level text into an initial game state. Throw an `Error` with a readable message to report validation failures; the workbench shows `Error.message` or `String(error)` in its status bar. */
   parse(text: string): S;
-  /** Optional conversion from an initial game state back to text. */
+  /** Optional inverse of `parse` for external tools and tests; reads an initial state and returns canonical text. Not invoked by `mountWorkbench` itself. */
   stringify?(state: S): string;
 }
 
-/** Configuration for `mountWorkbench`. */
+/**
+ * Configuration for `mountWorkbench`. Pass an object literal to
+ * `mountWorkbench`; it is not stored or reused after mounting.
+ */
 export interface WorkbenchOptions<S extends GameState, A> {
-  /** Complete game definition passed unchanged to the embedded runtime. */
+  /** Complete game definition passed unchanged to embedded `play()`, including rules, presentation, and presentation lifecycle. */
   game: Game<S, A>;
-  /** Parser and optional printer for the level text. */
+  /** Parser used when Play or `Mod-/` runs; the optional printer is not used by the default UI. */
   format: LevelFormat<S>;
-  /** Level text shown when no draft is stored. */
+  /** Editor text used when no saved draft exists for `storageKey`. */
   initialText: string;
-  /** Extra CodeMirror language extension (syntax highlighting, etc.). */
+  /** Extra CodeMirror language extension for editor highlighting or completion; independent of `format.parse`. */
   language?: Extension;
   /** Extra CodeMirror extensions appended after the built-ins. */
   extensions?: Extension[];
-  /** localStorage key for draft persistence; omit to disable. */
+  /** `localStorage` key for draft persistence. Every editor document change writes it; omit to disable saving. Storage errors are ignored. */
   storageKey?: string;
-  /** Mount element. Defaults to `document.body`. */
+  /** Element the workbench root is appended to. Defaults to `document.body`; requires a browser document. */
   container?: HTMLElement;
-  /** Enable gameplay keyboard controls while playing. Defaults to true. */
+  /** Passed to `play()` as the embedded gameplay keyboard setting. Defaults to true. */
   keyboard?: boolean;
 }
 
-/** Handle returned by `mountWorkbench`. */
+/** Handle returned by `mountWorkbench`; not constructed directly. */
 export interface WorkbenchHandle {
-  /** Root element containing the workbench UI. */
+  /** Semantic root element `.rigidity-workbench`; the host owns its styling and sizing. */
   readonly element: HTMLElement;
-  /** CodeMirror editor view used for level text. */
+  /** Live CodeMirror `EditorView` used for the level text. */
   readonly editor: EditorView;
-  /** Returns the current editor text. */
+  /** Returns the current editor document text. */
   getText(): string;
-  /** Replaces the editor text. */
+  /** Replaces the editor document with `text` without running or focusing it. */
   setText(text: string): void;
-  /** Parses the editor text and mounts gameplay. */
+  /** Reads editor text, calls `format.parse`, and mounts gameplay in the play host with `play()`. On parse or `play` failure, shows the error in the status bar and returns to the editor. Resolves when the attempt finishes; concurrent calls are ignored while starting or playing. */
   run(): Promise<void>;
-  /** Tears down the editor and any running game. */
+  /** Awaits any in-progress run, destroys a running game handle, destroys the editor, and removes the root. Idempotent. */
   destroy(): Promise<void>;
-  /** Focuses the level editor. */
+  /** Focuses the CodeMirror editor. */
   focus(): void;
 }
 
@@ -62,9 +69,28 @@ function shortcutLabel(win: Window | null): string {
 }
 
 /**
- * CodeMirror 6 level workbench. Edits level text, validates by parsing, and
- * mounts gameplay in the game's presentation. Quitting gameplay returns to the
- * editor with the text intact. The host owns all page layout and styling.
+ * Mounts a CodeMirror level editor and embedded game player into
+ * `options.container`. The root uses `.rigidity-workbench*` class names and
+ * injects no CSS. Running parses the editor text, calls `play(game,
+ * initialState, { hooks, keyboard, container: playHost, resizeTo: playHost })`,
+ * and uses internal hooks to set `Solved.` in the status bar on a solved step
+ * and return to the editor when gameplay closes. The host owns all page layout
+ * and styling. Throws outside a DOM environment.
+ *
+ * @example
+ * import { mountWorkbench } from "rigidity/editor";
+ *
+ * const workbench = mountWorkbench({
+ *   game: pushGame,
+ *   format: pushFormat,
+ *   initialText: starterLevelText,
+ *   storageKey: "push-level",
+ *   container: document.getElementById("editor")!,
+ * });
+ * document
+ *   .getElementById("play")!
+ *   .addEventListener("click", () => void workbench.run());
+ * // Later: await workbench.destroy();
  */
 export function mountWorkbench<S extends GameState, A>(
   options: WorkbenchOptions<S, A>,
@@ -93,7 +119,7 @@ export function mountWorkbench<S extends GameState, A>(
     try {
       win.localStorage.setItem(storageKey, text);
     } catch {
-      // Storage can be unavailable (private mode, sandboxed iframe); drafts are optional.
+      // Storage may be unavailable (private mode, sandboxed iframe); drafts are optional.
     }
   };
 

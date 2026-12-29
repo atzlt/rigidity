@@ -20,6 +20,14 @@ export interface BFSOptions<Node, Key> {
 }
 ```
 
+**Member details**
+
+- `starts` — Nodes to seed the queue; each start is visited and included in `found` regardless of `filter`.
+- `neighbours` — Returns neighbours to consider from `node`; unreachable nodes are filtered before insertion.
+- `keyOf` — Maps a node to a key used for deduplication, maps, and path lookup.
+- `filter` — Optional acceptance predicate applied to neighbours; rejected neighbours are neither visited nor included in `found`.
+- `earlyExit` — Optional predicate checked on each dequeued node; returning true stops further expansion.
+
 ### BFSResult
 
 Result of a breadth-first traversal, including shortest-path reconstruction.
@@ -34,15 +42,15 @@ export interface BFSResult<Node, Key> {
 
 **Member details**
 
-- `found` — Every node accepted by the traversal, keyed by `keyOf`.
-- `visited` — Nodes reached and queued, keyed by `keyOf`.
-- `path` — Shortest path from any start to `target`, or null when unreached.
+- `found` — Every node seen during traversal, keyed by `keyOf`; starts are included even if `filter` rejects them.
+- `visited` — Unique nodes reached and queued, keyed by `keyOf`, including the starts.
+- `path` — Shortest path from any start to `target`, reconstructed from first discovery, or `null` when `target` was not visited.
 
 ## Type aliases
 
 ### Direction
 
-Cardinal direction used by grid movement helpers.
+The four cardinal grid directions.
 
 ```ts
 export type Direction = "up" | "down" | "left" | "right";
@@ -50,7 +58,7 @@ export type Direction = "up" | "down" | "left" | "right";
 
 ### Grid
 
-A rectangular or ragged grid indexed as `grid[y][x]`.
+Read-only two-dimensional array indexed as `grid[y][x]`; rows may be ragged.
 
 ```ts
 export type Grid<T> = ReadonlyArray<ReadonlyArray<T>>;
@@ -60,7 +68,7 @@ export type Grid<T> = ReadonlyArray<ReadonlyArray<T>>;
 
 ### add
 
-Returns a new point equal to `a + b`.
+Returns a new `Point` with `x = a.x + b.x` and `y = a.y + b.y`.
 
 ```ts
 function add(a: Point, b: Point): Point;
@@ -68,13 +76,29 @@ function add(a: Point, b: Point): Point;
 
 ### bfs
 
-Generic breadth-first search from one or more starts.
+Generic breadth-first search from one or more starts. Starts are always
+visited even if `filter` would reject them; neighbours must pass `filter`
+before being visited. `earlyExit` stops expansion when it returns true for a
+dequeued node. Returns all seen nodes and a `path(target)` reconstructor.
 
-**Parameters**
+```ts
+import { Point } from "pixi.js";
+import { bfs, isWalkable } from "rigidity/core";
 
-- `options` — Start nodes, neighbour iteration, a key function, and optional filters.
-
-**Returns** — Reached nodes and a `path(target)` reconstructor.
+const result = bfs<Point, string>({
+  starts: [player.pos],
+  neighbours: (p) => [
+    new Point(p.x + 1, p.y),
+    new Point(p.x - 1, p.y),
+    new Point(p.x, p.y + 1),
+    new Point(p.x, p.y - 1),
+  ],
+  keyOf: (p) => `${p.x},${p.y}`,
+  filter: (p) => isWalkable(state.map, p),
+});
+const reachable = result.found.get("3,1"); // Point or undefined
+const shortest = result.path("4,1"); // Point[] | null
+```
 
 ```ts
 function bfs<Node, Key>(options: BFSOptions<Node, Key>): BFSResult<Node, Key>;
@@ -82,7 +106,7 @@ function bfs<Node, Key>(options: BFSOptions<Node, Key>): BFSResult<Node, Key>;
 
 ### cellAt
 
-Reads a cell safely, returning `undefined` outside the grid.
+Returns `grid[y][x]`, or `undefined` when the row or column is outside the grid.
 
 ```ts
 function cellAt<T>(grid: Grid<T>, x: number, y: number): T | undefined;
@@ -90,7 +114,7 @@ function cellAt<T>(grid: Grid<T>, x: number, y: number): T | undefined;
 
 ### gridHeight
 
-Number of rows in a grid.
+Number of rows in a grid (`grid.length`).
 
 ```ts
 function gridHeight(grid: Grid<unknown>): number;
@@ -98,7 +122,7 @@ function gridHeight(grid: Grid<unknown>): number;
 
 ### gridWidth
 
-Length of the widest row in a grid (0 for an empty grid).
+Length of the widest row in a grid, or 0 for an empty grid.
 
 ```ts
 function gridWidth(grid: Grid<unknown>): number;
@@ -106,7 +130,7 @@ function gridWidth(grid: Grid<unknown>): number;
 
 ### inBounds
 
-True when (x, y) lies inside the grid's bounding extent.
+True when `x` and `y` are integers naming an existing row and column; out-of-range coordinates return false.
 
 ```ts
 function inBounds(grid: Grid<unknown>, x: number, y: number): boolean;
@@ -114,7 +138,7 @@ function inBounds(grid: Grid<unknown>, x: number, y: number): boolean;
 
 ### isWalkable
 
-Reads a boolean map safely; missing cells are not walkable.
+True when `pos` is an integer cell inside the map and `map[y][x] === true`. Missing or non-integer cells are not walkable.
 
 ```ts
 function isWalkable(map: Grid<boolean>, pos: Point): boolean;
@@ -122,7 +146,7 @@ function isWalkable(map: Grid<boolean>, pos: Point): boolean;
 
 ### maskToPoints
 
-Converts a boolean mask into the list of its true cells.
+Returns a fresh `Point` for each true cell of `mask`, in row-major order.
 
 ```ts
 function maskToPoints(mask: Grid<boolean>): Point[];
@@ -130,7 +154,7 @@ function maskToPoints(mask: Grid<boolean>): Point[];
 
 ### samePos
 
-Compares two cell positions by coordinates.
+True when both coordinates match.
 
 ```ts
 function samePos(a: Point, b: Point): boolean;
@@ -138,7 +162,7 @@ function samePos(a: Point, b: Point): boolean;
 
 ### stepPos
 
-Returns the cell one step from `pos` in a direction.
+Returns a new `Point` one cell from `pos` in `direction`.
 
 ```ts
 function stepPos(pos: Point, direction: Direction): Point;
@@ -146,7 +170,7 @@ function stepPos(pos: Point, direction: Direction): Point;
 
 ### toVec
 
-Returns a fresh vector for a direction.
+Returns a fresh unit `Point` pointing in `direction`.
 
 ```ts
 function toVec(direction: Direction): Point;
@@ -156,7 +180,7 @@ function toVec(direction: Direction): Point;
 
 ### DIRECTION_VECTOR
 
-Cell-space unit vectors for the four grid directions.
+Shared cell-space unit vectors for each direction (`up` is `(0, -1)`). Use `toVec` when a fresh point is needed.
 
 ```ts
 export const DIRECTION_VECTOR: Readonly<Record<Direction, Point>> = {
@@ -169,7 +193,7 @@ export const DIRECTION_VECTOR: Readonly<Record<Direction, Point>> = {
 
 ### DIRECTIONS
 
-All four directions in reading order.
+All directions in the fixed order `up`, `down`, `left`, `right`.
 
 ```ts
 export const DIRECTIONS: readonly Direction[] = ["up", "down", "left", "right"];

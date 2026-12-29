@@ -23,10 +23,11 @@ interface PortalCheckpoint {
 }
 
 /**
- * Host-level game orchestration. Each level has its own runtime and session
- * history. Same-level undo and reset run in place. Crossing a portal saves a
- * cloned copy of the current level's history, and global undo restores that
- * history into the previous level when the active session cannot undo further.
+ * Host controller for the multi-level example. Each level has its own runtime
+ * and session history. Same-level undo and reset run in place. A portal
+ * crossing saves a cloned checkpoint of the current room's history without the
+ * portal step; undo restores that checkpoint only after the active room's own
+ * history is exhausted.
  */
 export class AdvancedGame {
   private handle: GameHandle<LevelState, AdvancedAction> | null = null;
@@ -52,9 +53,9 @@ export class AdvancedGame {
     const transition = this.handle.runtime.dispatch(action);
     if (!transition) return;
 
-    // A portal crossing starts immediately when the step is accepted. Lock
-    // host controls until the slide finishes and the next level is mounted,
-    // so reset or undo cannot interrupt the crossing midway.
+    // The portal step is committed as soon as dispatch accepts it. Lock host
+    // controls until the slide finishes and the next level mounts so reset or
+    // undo cannot interrupt the crossing.
     const portal = transition.deltas.find((delta) => delta.type === "portal");
     if (portal && typeof portal.toLevel === "number") {
       this.switching = true;

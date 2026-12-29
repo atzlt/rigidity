@@ -35,8 +35,8 @@ interface PresentationLifecycle<S extends GameState, A> {
 
 These callbacks belong to the game's `Presentation` and are shared by every host (scenes, `play`, workbench):
 
-- `enter` — visual entrance after the scene is built and mounted, before input becomes ready.
-- `solved` — solved presentation; runs after `hooks.transition` and before `hooks.solved`.
+- `enter` — visual entrance after the scene is built, mounted, and input attached, before `hooks.start` and before input becomes ready. Also runs when a level runtime is mounted from a restored history.
+- `solved` — solved presentation; runs after `hooks.transition` and before `hooks.solved`, and only for a `step` transition that leaves the session solved.
 - `leave` — visual exit before teardown; runs on both `quit()` and `unmount()`.
 
 Lifecycle failures are logged as `rigidity: presentation <name> failed` and isolated just like hooks.
@@ -45,18 +45,17 @@ Lifecycle failures are logged as `rigidity: presentation <name> failed` and isol
 
 ```text
 mount():
-  build scene from layers/visuals, compute projection
-  add root to stage, attach input
+  build layers/visuals, compute projection, mount root, attach input
   await presentation.lifecycle.enter
   await hooks.start
   ready = true
 
 transition pipeline:
-  reconcile visuals/hosts/layers (after state + transition)
+  reconcile visuals/hosts/projection/layers (after state + transition)
   await animator.play(transition)
-  cleanup (destroy removed, update layers)
+  cleanup (destroy removed hosts, update layers)
   await hooks.transition(transition)
-  if step and session.status === "solved":
+  if transition.kind === "step" and session.status === "solved":
     await presentation.lifecycle.solved
     await hooks.solved(transition)
   busy = false
@@ -69,7 +68,7 @@ quit():
   await hooks.closed
 
 unmount():
-  begin closing
+  begin closing (disable actions, detach input, cancel animation)
   await presentation.lifecycle.leave
   destroy scene
   await hooks.closed
@@ -83,35 +82,35 @@ Runs after the scene is built, input is attached, and presentation `enter` has s
 
 ### `transition(transition, ctx)`
 
-Runs after animation and cleanup for every step, undo, and reset. It receives the full transition (`kind`, `action` for steps, `before`, `after`, `deltas`) and context. Typical uses: update HUD text, analytics, score, host messages.
+Runs after animation and cleanup for every accepted `step`, `undo`, and `reset`. It receives the full transition (`kind`, `action` for steps, `before`, `after`, `deltas`) and context. Typical uses: update HUD text, analytics, score, host messages.
 
-The runtime awaits it before proceeding; actions remain locked until it settles. It does not run for rejected actions or after teardown begins. Because presentation `solved` runs after this hook, a host can update solved-adjacent state here before a visual celebration begins, but `presentation.solved` is the place for board-level win animation.
+The runtime awaits it before proceeding; actions remain locked until it settles. It does not run for rejected actions or after teardown begins. Because presentation `solved` runs after this hook, a host can update solved-adjacent state here before a visual celebration begins, while `presentation.solved` is the place for board-level win animation.
 
 ### `solved(transition, ctx)`
 
-Runs only when `transition.kind === "step"` and `session.status === "solved"`, after `hooks.transition` and after `presentation.lifecycle.solved` finishes. It does not fire for undo/reset even if those land on a solved state. It fires again if a later step re-solves after an undo/reset.
+Runs only when `transition.kind === "step"` and `session.status === "solved"`, after `hooks.transition` and after `presentation.lifecycle.solved` finishes. It does not fire for undo or reset even if those land on a solved state. It fires again if a later step re-solves after an undo or reset.
 
-Use it for host analytics, unlocking a next-level button, or navigating away. The runtime does not automatically quit; the player can still undo/reset/quit. In a scene host, calling `ctx.runtime.quit()` from `solved` is a common choice after the win presentation.
+Use it for host analytics, unlocking a next-level button, or navigating away. The runtime does not automatically quit; the player can still undo, reset, or quit. In a scene host, calling `ctx.runtime.quit()` from `solved` is a common choice after the win presentation.
 
 ### `quit(ctx)`
 
-`quit()` cancels any active transition and disables input, then invokes `hooks.quit` and `presentation.lifecycle.leave` concurrently. Both are awaited before the scene is destroyed. `ctx` has session/runtime; no transition is passed. Use `quit` for host-side leaving work (navigation, audio, persistence) and `leave` for visual exit animation.
+`quit()` cancels any active transition and disables input, then invokes `hooks.quit` and `presentation.lifecycle.leave` concurrently. Both are awaited before the scene is destroyed. `ctx` has session and runtime; no transition is passed. Use `quit` for host-side leaving work (navigation, audio, persistence) and `leave` for visual exit animation.
 
 `unmount()` is the silent host teardown path; it runs `leave` and `closed` without `quit`.
 
 ### `closed(ctx)`
 
-Runs after input is detached, visuals/layers are destroyed, and the runtime root is removed from the stage. It runs for both `quit()` and `unmount()`. Use it for host cleanup, re-enabling a menu, or replacing a scene.
+Runs after input is detached, visuals and layers are destroyed, and the runtime root is removed from the stage. It runs for both `quit()` and `unmount()`. Use it for host cleanup, re-enabling a menu, or replacing a scene.
 
 In `play()`, the wrapper composes `closed` so that after the caller's hook it stops resize tracking, destroys the app, and calls `onClosed`. In the workbench, the internal `closed` hook returns to the editor.
 
 ## Async behavior and supersession
 
-Hooks and lifecycle callbacks are awaited. An async `transition` hook, presentation `solved`, or `solved` hook keeps `inputEnabled` false and delays idle. An async `start` delays readiness. Async `quit`/`leave` delay teardown; async `closed` delays the promise returned by `quit()`/`unmount()`/`destroy()`.
+Hooks and lifecycle callbacks are awaited. An async `transition` hook, presentation `solved`, or `solved` hook keeps `inputEnabled` false and delays idle. An async `start` delays readiness. Async `quit` and `leave` delay teardown; async `closed` delays the promise returned by `quit()`, `unmount()`, or `destroy()`.
 
-Undo/reset can start while an earlier async transition/hook is pending. The runtime increments its generation, cancels animation, and ignores the older pipeline's later stages. A pending hook promise is not forcibly aborted; its side effects after the await may still occur, so keep long async callbacks tolerant of supersession or avoid long work in them.
+Undo or reset can start while an earlier async transition or hook is pending. The runtime increments its generation, cancels animation, and ignores the older pipeline's later stages. A pending hook promise is not forcibly aborted; its side effects after the await may still occur, so keep long async callbacks tolerant of supersession or avoid long work in them.
 
-Errors from hooks/lifecycle are caught and logged; they do not stop subsequent stages. A callback that awaits forever will keep the runtime busy or closing indefinitely, which is a bug in the callback rather than a framework pause mechanism.
+Errors from hooks and lifecycle are caught and logged; they do not stop subsequent stages. A callback that awaits forever will keep the runtime busy or closing indefinitely, which is a bug in the callback rather than a framework pause mechanism.
 
 ## Patterns
 
@@ -167,7 +166,5 @@ Use `runtime.entity(entity.id)` to reach visual handles. Host hooks then concent
 - **Doing board animation in a hook that should be presentation lifecycle.** Scene and workbench hosts would duplicate it; put visual enter/solved/leave in `Presentation.lifecycle`.
 - **Expecting `solved` to run after solved presentation ordering is reversed.** The order is transition hook → presentation solved → solved hook.
 - **Thinking `solved` fires on undo/reset.** It requires a step transition into solved status.
-- **Expecting `closed` before scene destruction.** It runs after destruction; the context/session are still available, but visuals are gone.
+- **Expecting `closed` before scene destruction.** It runs after destruction; the context and session are still available, but visuals are gone.
 - **Ignoring async duration.** Slow hooks keep actions locked or delay teardown; keep them purposeful.
-
-Next, [chapter 13](./13-workbench.md) covers the optional level workbench.
