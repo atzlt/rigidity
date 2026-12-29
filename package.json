@@ -1,9 +1,9 @@
 {
-  "name": "@atzlt/rigidity",
+  "name": "@beondrag/rigidity",
   "version": "0.1.0",
   "type": "module",
   "description": "A framework for grid-based, turn-based puzzle games built on PixiJS and GSAP.",
-  "author": "atzlt",
+  "author": "beondrag",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
