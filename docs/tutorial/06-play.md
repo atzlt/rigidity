@@ -8,8 +8,8 @@ We create `src/presentation.ts` and give each entity type a visual:
 
 ```ts
 import { Texture } from "pixi.js";
-import type { Direction } from "rigidity/core";
-import type { Presentation } from "rigidity/pixi";
+import type { Direction } from "@atzlt/rigidity/core";
+import type { Presentation } from "@atzlt/rigidity/pixi";
 import type { PushState } from "./level";
 
 export const pushPresentation: Presentation<PushState, Direction> = {
@@ -78,8 +78,8 @@ Every key in `actions` is paired with one of our `Direction` values. When the pl
 We have rules and a presentation, so let’s bring them together in `src/main.ts`:
 
 ```ts
-import type { Direction } from "rigidity/core";
-import { play, type Game } from "rigidity/pixi";
+import type { Direction } from "@atzlt/rigidity/core";
+import { play, type Game } from "@atzlt/rigidity/pixi";
 import { parseLevel, starterLevelText, type PushState } from "./level";
 import { pushPresentation } from "./presentation";
 import { pushRules } from "./rules";

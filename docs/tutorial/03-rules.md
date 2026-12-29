@@ -3,7 +3,7 @@
 State tells us where every piece is, but it does not decide what a key press means. When a player presses an arrow key, something has to answer: “can the player move one cell in that direction?” That answer is a rule. Let’s write the first one in `src/rules.ts`:
 
 ```ts
-import { defineRules, entityById, isWalkable, stepPos, type Direction } from "rigidity/core";
+import { defineRules, entityById, isWalkable, stepPos, type Direction } from "@atzlt/rigidity/core";
 import type { PushState } from "./level";
 
 export const pushRules = defineRules<PushState, Direction>({

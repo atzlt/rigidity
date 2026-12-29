@@ -31,7 +31,7 @@ starting a fresh level.
 
 ```ts
 import { cloneDeep } from "lodash";
-import { restoreSession } from "rigidity/core";
+import { restoreSession } from "@atzlt/rigidity/core";
 
 const savedHistory = cloneDeep(session.history);
 const restored = restoreSession(rules, savedHistory);

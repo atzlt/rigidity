@@ -14,8 +14,8 @@ import type { Presentation } from "./presentation";
  * @see Presentation
  * @see Rules
  * @example
- * import type { Direction, GameState, Rules } from "rigidity/core";
- * import type { Game, Presentation } from "rigidity/pixi";
+ * import type { Direction, GameState, Rules } from "@atzlt/rigidity/core";
+ * import type { Game, Presentation } from "@atzlt/rigidity/pixi";
  *
  * interface MyState extends GameState { entities: []; }
  * declare const myRules: Rules<MyState, Direction>;

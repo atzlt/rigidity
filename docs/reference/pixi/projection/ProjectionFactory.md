@@ -29,8 +29,8 @@ changes produce an up-to-date result.
 ## Examples
 
 ```ts
-import type { Direction, GameState } from "rigidity/core";
-import { createProjection, type Presentation, type ProjectionFactory } from "rigidity/pixi";
+import type { Direction, GameState } from "@atzlt/rigidity/core";
+import { createProjection, type Presentation, type ProjectionFactory } from "@atzlt/rigidity/pixi";
 
 interface MyState extends GameState { map: boolean[][]; entities: []; }
 type MyAction = Direction;

@@ -8,8 +8,8 @@ For custom Pixi drawing, use an `EntityVisualFactory`: a function Rigidity calls
 
 ```ts
 import { Container, Graphics } from "pixi.js";
-import type { Direction } from "rigidity/core";
-import type { EntityVisualFactory } from "rigidity/pixi";
+import type { Direction } from "@atzlt/rigidity/core";
+import type { EntityVisualFactory } from "@atzlt/rigidity/pixi";
 import type { BoxEntity, PushState } from "./level";
 
 export const createBoxVisual: EntityVisualFactory<PushState, Direction, BoxEntity> = (

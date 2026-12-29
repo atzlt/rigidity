@@ -25,8 +25,8 @@ mounts do not share animation state.
 ## Examples
 
 ```ts
-import type { Direction, GameState } from "rigidity/core";
-import type { AnimatorFactory } from "rigidity/pixi";
+import type { Direction, GameState } from "@atzlt/rigidity/core";
+import type { AnimatorFactory } from "@atzlt/rigidity/pixi";
 
 interface MyState extends GameState { map: boolean[][]; entities: []; }
 type MyAction = Direction;

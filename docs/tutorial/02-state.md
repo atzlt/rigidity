@@ -4,7 +4,7 @@ A map written as text is easy for us to read, but our rules cannot move boxes ar
 
 ```ts
 import { Point } from "pixi.js";
-import { addEntity, type Entity, type GameState, type Grid } from "rigidity/core";
+import { addEntity, type Entity, type GameState, type Grid } from "@atzlt/rigidity/core";
 
 export interface BoxEntity extends Entity {
   type: "box";

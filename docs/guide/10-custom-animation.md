@@ -21,8 +21,8 @@ The default animator handles entity movement, bound numeric properties, and spaw
 ## Registering motions
 
 ```ts
-import type { Direction } from "rigidity/core";
-import { createDefaultAnimator, visualContent, type Motion } from "rigidity/pixi";
+import type { Direction } from "@atzlt/rigidity/core";
+import { createDefaultAnimator, visualContent, type Motion } from "@atzlt/rigidity/pixi";
 import type { PushState } from "./level";
 
 declare const entityVisuals: EntityVisuals<PushState, Direction>;
@@ -272,7 +272,7 @@ The wrapper resolves once, cancels both its timer and the base timeline, and del
 - Use `ctx.entity(id)` for live handles (including pending removals), `ctx.texture(ref)` for texture lookup, and `transition.before` and `transition.after` for snapshots. New entity visuals exist before `play`; removed hosts stay until cleanup.
 - An exception thrown or rejected from `play` is caught by the runtime, logged as `rigidity: animator failed`, and cleanup still runs when the transition is current. Do not use exceptions as normal cancellation.
 - `ctx.shared` is the same per-runtime scratch map available to visuals and layers. Use it to find layer containers for board-wide effects.
-- Importing `rigidity/pixi` registers GSAP's Pixi plugin, so `pixi: { ... }` tween properties work out of the box.
+- Importing `@atzlt/rigidity/pixi` registers GSAP's Pixi plugin, so `pixi: { ... }` tween properties work out of the box.
 
 ## Testing animation
 

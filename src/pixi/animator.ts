@@ -88,8 +88,8 @@ export interface AnimatorContext<S extends GameState, A> {
  * @see AnimatorFactory
  * @see createDefaultAnimator
  * @example
- * import type { Direction, GameState } from "rigidity/core";
- * import type { Animator } from "rigidity/pixi";
+ * import type { Direction, GameState } from "@atzlt/rigidity/core";
+ * import type { Animator } from "@atzlt/rigidity/pixi";
  *
  * interface MyState extends GameState { map: boolean[][]; entities: []; }
  * type MyAction = Direction;
@@ -117,8 +117,8 @@ export interface Animator<S extends GameState, A> {
  * @see Presentation.animator
  * @see AnimatorContext
  * @example
- * import type { Direction, GameState } from "rigidity/core";
- * import type { AnimatorFactory } from "rigidity/pixi";
+ * import type { Direction, GameState } from "@atzlt/rigidity/core";
+ * import type { AnimatorFactory } from "@atzlt/rigidity/pixi";
  *
  * interface MyState extends GameState { map: boolean[][]; entities: []; }
  * type MyAction = Direction;
@@ -463,7 +463,7 @@ function createDefaultAnimatorInstance<S extends GameState, A>(
  * @see Animator
  * @see MotionContext
  * @example
- * import { createDefaultAnimator, visualContent } from "rigidity/pixi";
+ * import { createDefaultAnimator, visualContent } from "@atzlt/rigidity/pixi";
  *
  * const animator = createDefaultAnimator<PushState, Direction>({
  *   timing: { move: 0.12, spawn: 0.18, remove: 0.12, ease: "power1.out" },

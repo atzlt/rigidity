@@ -1,10 +1,27 @@
 {
-  "name": "rigidity",
+  "name": "@atzlt/rigidity",
   "version": "0.1.0",
   "type": "module",
   "description": "A framework for grid-based, turn-based puzzle games built on PixiJS and GSAP.",
+  "author": "atzlt",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.22.0 <23 || >=24.15.0"
+  },
+  "keywords": [
+    "grid-game",
+    "puzzle-game",
+    "turn-based",
+    "pixi.js",
+    "game-framework"
+  ],
   "files": [
-    "src"
+    "src",
+    "README.md",
+    "LICENSE"
   ],
   "exports": {
     "./core": "./src/core/index.ts",

@@ -7,7 +7,7 @@ Rigidity is distributed as a package with three entry points. Hosting a game mea
 Install `rigidity` together with its peer dependencies `pixi.js` and `gsap`:
 
 ```bash
-npm install rigidity pixi.js gsap
+npm install @atzlt/rigidity pixi.js gsap
 ```
 
 Or declare them in the host's `package.json`:
@@ -25,10 +25,10 @@ Or declare them in the host's `package.json`:
 Then run `npm install`. Imports use the package's entry points by name:
 
 ```ts
-import { defineRules, createSession } from "rigidity/core";
-import { play, GameRuntime, createDefaultAnimator } from "rigidity/pixi";
+import { defineRules, createSession } from "@atzlt/rigidity/core";
+import { play, GameRuntime, createDefaultAnimator } from "@atzlt/rigidity/pixi";
 // Lazily in editor routes:
-const { mountWorkbench } = await import("rigidity/editor");
+const { mountWorkbench } = await import("@atzlt/rigidity/editor");
 ```
 
 No TypeScript `paths` or bundler aliases are required. TypeScript with `"moduleResolution": "bundler"` reads the package `exports` map, and Vite compiles the package's TypeScript source as part of the build. `pixi.js` and `gsap` are peer dependencies installed by the host, which also supplies their types. Rigidity's own dependencies (`lodash`, and CodeMirror packages used only by the editor entry) are installed automatically with the package.
@@ -54,7 +54,7 @@ The host owns:
 
 Rigidity's runtime owns the game scene subtree inside its viewport: projection, ordered layers, entity visuals and hosts, input listeners on the configured target, animations, presentation lifecycle, and hooks.
 
-Use `rigidity/core` in headless tests and tools without loading Pixi; use `rigidity/pixi` for gameplay presentation; import `rigidity/editor` lazily when an editor is available. The editor entry is separate so gameplay-only bundles do not include CodeMirror.
+Use `@atzlt/rigidity/core` in headless tests and tools without loading Pixi; use `@atzlt/rigidity/pixi` for gameplay presentation; import `@atzlt/rigidity/editor` lazily when an editor is available. The editor entry is separate so gameplay-only bundles do not include CodeMirror.
 
 For host layout, construct `GameRuntime` with a stage and viewport rectangle and forward resize events with `setViewport`. For standalone applications, `play()` creates the application and tracks resizes by default.
 
@@ -96,8 +96,8 @@ Source maps, minification, and chunk splitting are standard Vite or host concern
 
 Useful host-level checks:
 
-- Import `rigidity/core` in headless Vitest and test rules and sessions directly (no DOM or Pixi).
-- Import `rigidity/pixi` in jsdom or browser tests or a smoke script; mount a runtime with a fixed presentation and projection and assert actions, layer order, projection and host positions, and lifecycle ordering.
+- Import `@atzlt/rigidity/core` in headless Vitest and test rules and sessions directly (no DOM or Pixi).
+- Import `@atzlt/rigidity/pixi` in jsdom or browser tests or a smoke script; mount a runtime with a fixed presentation and projection and assert actions, layer order, projection and host positions, and lifecycle ordering.
 - Build the production bundle with `base: "./"`, serve `dist/` from a nested path, and smoke test load, input, undo/reset, a solve, workbench open/error/play/quit (if editor included), and console or network output for missing assets or root-relative fetches.
 - Verify one installed version of Pixi and GSAP (`npm ls pixi.js gsap`) when other dependencies might pin versions.
 
@@ -109,4 +109,4 @@ Useful host-level checks:
 - **Hard-coded root URLs breaking nested hosting.** Use `base: "./"`, relative imports, and hash or query routing.
 - **Eagerly bundling everything.** Level text is usually worth eager bundling; images, spritesheets, and the editor (CodeMirror) are better split or packed. Measure bundle size against requests.
 - **Serving `file://`.** Use a local static server for dev and build preview.
-- **Importing the editor eagerly.** `import { mountWorkbench } from "rigidity/editor"` pulls CodeMirror into the initial bundle; dynamic import keeps it separate.
+- **Importing the editor eagerly.** `import { mountWorkbench } from "@atzlt/rigidity/editor"` pulls CodeMirror into the initial bundle; dynamic import keeps it separate.

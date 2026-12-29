@@ -88,7 +88,7 @@ function isElementTarget(target: unknown): target is HTMLElement {
  * @see GameRuntime
  * @see GameHandle
  * @example
- * import { play } from "rigidity/pixi";
+ * import { play } from "@atzlt/rigidity/pixi";
  *
  * const handle = await play(pushGame, parseLevel(levelText), {
  *   container: document.getElementById("app")!,

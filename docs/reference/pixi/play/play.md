@@ -41,7 +41,7 @@ destroys the app; both `runtime.quit()` and `handle.destroy()` invoke
 ## Examples
 
 ```ts
-import { play } from "rigidity/pixi";
+import { play } from "@atzlt/rigidity/pixi";
 
 const handle = await play(pushGame, parseLevel(levelText), {
   container: document.getElementById("app")!,

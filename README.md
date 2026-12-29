@@ -7,18 +7,18 @@ Rigidity is a framework for grid-based, turn-based puzzle games built on PixiJS 
 Requirements: Node 22.22+ or 24.15+ and a Vite-compatible TypeScript project.
 
 ```bash
-npm install rigidity pixi.js gsap
+npm install @atzlt/rigidity pixi.js gsap
 ```
 
 `pixi.js` and `gsap` are peer dependencies and must be installed in your project. Rigidity is consumed through three package entry points:
 
 ```ts
 import { Point } from "pixi.js";
-import { defineRules, type Entity, type GameState } from "rigidity/core";
-import { play, type EntityVisuals, type Game } from "rigidity/pixi";
-import { Point } from "pixi.js";
+import { defineRules, type Entity, type GameState } from "@atzlt/rigidity/core";
+import { play, type EntityVisuals, type Game } from "@atzlt/rigidity/pixi";
+
 // Lazily, when an editor route is needed:
-const { mountWorkbench } = await import("rigidity/editor");
+const { mountWorkbench } = await import("@atzlt/rigidity/editor");
 ```
 
 Rigidity ships TypeScript source through its `exports` map; Vite compiles it with your game code, and TypeScript `moduleResolution: "bundler"` reads the package types directly. No path aliases or special bundler configuration are needed.
@@ -26,8 +26,9 @@ Rigidity ships TypeScript source through its `exports` map; Vite compiles it wit
 ## Minimal example
 
 ```ts
-import { defineRules, type Entity, type GameState } from "rigidity/core";
-import { play, type EntityVisuals, type Game } from "rigidity/pixi";
+import { Point } from "pixi.js";
+import { defineRules, type Entity, type GameState } from "@atzlt/rigidity/core";
+import { play, type EntityVisuals, type Game } from "@atzlt/rigidity/pixi";
 
 interface Player extends Entity {
   type: "player";
@@ -65,18 +66,10 @@ await play(game, initialState, {
 });
 ```
 
-The [tutorial](./docs/tutorial/index.md) builds a complete push puzzle from scratch, moving from headless rules and tests through Pixi views, hooks, custom animation, and the workbench.
-
-## Examples
-
-- **[Minimal example](./examples/minimal/main.ts)** — the tutorial project. Run `npm run dev` and open the root page; append `?editor` for the level workbench.
-- **[Advanced example](./examples/advanced/main.ts)** — colored cells that tint the background, a custom board layer, entrance and exit animations, and portals between separate per-level states. A host game controller tears down one level and mounts the next, with global undo and per-level reset. Run `npm run dev` and open `/advanced.html` (or `dist/advanced.html` after a build).
-
 ## Documentation
 
-- **[Tutorial](./docs/tutorial/index.md)** — a hands-on build of a playable puzzle.
-- **[Advanced tour](./docs/advanced-tour/index.md)** — a concise tour of the advanced example: custom layers, multi-level portals, global undo, and local reset.
-- **[Guide](./docs/guide/index.md)** — a 15-chapter in-depth guide to the execution model, rules, sessions, deltas, presentation, animation, runtime, hooks, editor, integration, and design boundaries.
-- **[API reference](./docs/reference/index.md)** — generated from the public source exports and their JSDoc comments.
+The source repository contains a hands-on tutorial, advanced example, in-depth guide, and generated API reference. They are not included in the npm package.
 
-The documentation is a VitePress site under `docs/`.
+## AI Usage
+
+The first version of the code is extracted by AI from a game I written by hand. Later refinements annd documentations are created entirely by AI but steered by human reviews and audits.

@@ -53,7 +53,7 @@ const presentation: Presentation<MyState, MyAction> = {
 Write a custom factory only when the built-in sizing and placement rules do not match your layout. For example, this one uses 32-pixel cells and leaves a 24-pixel margin from the viewport's top-left:
 
 ```ts
-import { createProjection, type ProjectionFactory } from "rigidity/pixi";
+import { createProjection, type ProjectionFactory } from "@atzlt/rigidity/pixi";
 
 const paddedBoard: ProjectionFactory = ({ viewport }) => {
   return createProjection({ x: viewport.x + 24, y: viewport.y + 24 }, 32, 32);

@@ -14,8 +14,8 @@
  * @see GameRuntime
  *
  * @example
- * import type { Direction } from "rigidity/core";
- * import type { InputBindings } from "rigidity/pixi";
+ * import type { Direction } from "@atzlt/rigidity/core";
+ * import type { InputBindings } from "@atzlt/rigidity/pixi";
  *
  * const input: InputBindings<Direction> = {
  *   actions: {

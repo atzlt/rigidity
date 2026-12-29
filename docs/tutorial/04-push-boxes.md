@@ -12,7 +12,7 @@ import {
   stepPos,
   type Delta,
   type Direction,
-} from "rigidity/core";
+} from "@atzlt/rigidity/core";
 import type { PushState } from "./level";
 
 export const pushRules = defineRules<PushState, Direction>({

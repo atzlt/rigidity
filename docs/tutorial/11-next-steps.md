@@ -10,7 +10,7 @@ By default, Rigidity fits the grid into the available board area. Maybe we want 
 projection: reflectProjection(fixedProjection({ cellSize: 48 }), "x"),
 ```
 
-We can import `fixedProjection`, `translateProjection`, `scaleProjection`, and `reflectProjection` from `rigidity/pixi`. Our custom box visual already redraws in `layout`, so it adapts automatically when the projection changes.
+We can import `fixedProjection`, `translateProjection`, `scaleProjection`, and `reflectProjection` from `@atzlt/rigidity/pixi`. Our custom box visual already redraws in `layout`, so it adapts automatically when the projection changes.
 
 ## Split entity layers
 
@@ -33,7 +33,7 @@ When a level begins, it would feel nicer if the pieces grew into place. Board-le
 
 ```ts
 import { gsap } from "gsap";
-import { visualContent } from "rigidity/pixi";
+import { visualContent } from "@atzlt/rigidity/pixi";
 
 lifecycle: {
   enter({ runtime }) {

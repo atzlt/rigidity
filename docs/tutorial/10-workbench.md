@@ -5,8 +5,8 @@ Right now, changing the level means editing a string in our source code and relo
 Rigidity’s optional workbench does exactly that. It is not a different game or a separate set of rules—it wraps a CodeMirror editor around the same game we already built. When we press Play, it parses our text with our parser and runs the same rules and presentation that `play` uses. That is why we first move our game definition into a shared file, `src/game.ts`:
 
 ```ts
-import type { Direction } from "rigidity/core";
-import type { Game } from "rigidity/pixi";
+import type { Direction } from "@atzlt/rigidity/core";
+import type { Game } from "@atzlt/rigidity/pixi";
 import { pushPresentation } from "./presentation";
 import { pushRules, type PushState } from "./rules";
 
@@ -33,7 +33,7 @@ Now let’s update `src/main.ts`. We import `game` from `./game` and `pushFormat
 ```ts
 async function boot(): Promise<void> {
   if (new URLSearchParams(location.search).has("editor")) {
-    const { mountWorkbench } = await import("rigidity/editor");
+    const { mountWorkbench } = await import("@atzlt/rigidity/editor");
     mountWorkbench({
       game,
       format: pushFormat,
@@ -55,7 +55,7 @@ async function boot(): Promise<void> {
 void boot();
 ```
 
-We just added a route to our own game. Without `?editor` in the address, `boot` runs the normal game. With `?editor`, it opens the workbench inside `#app`, the same area the canvas would otherwise fill. We load the editor with a dynamic `import("rigidity/editor")` so that CodeMirror—the text editor library—is downloaded only when someone opens the editor. Players who only want to play never pay for its download size.
+We just added a route to our own game. Without `?editor` in the address, `boot` runs the normal game. With `?editor`, it opens the workbench inside `#app`, the same area the canvas would otherwise fill. We load the editor with a dynamic `import("@atzlt/rigidity/editor")` so that CodeMirror—the text editor library—is downloaded only when someone opens the editor. Players who only want to play never pay for its download size.
 
 The `storageKey` option saves our draft in the browser’s `localStorage`. If we omit it, drafts are not saved between visits, which is fine for a throwaway editor.
 

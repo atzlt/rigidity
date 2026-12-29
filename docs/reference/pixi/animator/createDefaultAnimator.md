@@ -28,7 +28,7 @@ resolving so target values are applied.
 ## Examples
 
 ```ts
-import { createDefaultAnimator, visualContent } from "rigidity/pixi";
+import { createDefaultAnimator, visualContent } from "@atzlt/rigidity/pixi";
 
 const animator = createDefaultAnimator<PushState, Direction>({
   timing: { move: 0.12, spawn: 0.18, remove: 0.12, ease: "power1.out" },

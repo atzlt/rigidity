@@ -25,7 +25,7 @@ a DOM environment.
 ## Examples
 
 ```ts
-import { mountWorkbench } from "rigidity/editor";
+import { mountWorkbench } from "@atzlt/rigidity/editor";
 
 const workbench = mountWorkbench({
   game: pushGame,

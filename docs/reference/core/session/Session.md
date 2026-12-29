@@ -45,7 +45,7 @@ history array.
 ## Examples
 
 ```ts
-import { createSession } from "rigidity/core";
+import { createSession } from "@atzlt/rigidity/core";
 
 const session = createSession(pushRules, initialState);
 expect(session.history).toHaveLength(1);

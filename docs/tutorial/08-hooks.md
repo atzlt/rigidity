@@ -5,7 +5,7 @@ Our game now moves, animates, and solves inside the canvas, but the status text 
 Rigidity gives us **hooks**: functions our page can supply for specific moments in the game’s life. We can think of them as notifications. Rigidity calls the one we are interested in, passing along whatever is useful at that moment. Let’s define them in `src/main.ts`:
 
 ```ts
-import type { GameHooks } from "rigidity/pixi";
+import type { GameHooks } from "@atzlt/rigidity/pixi";
 
 const playingText = "Arrows/WASD move · Z undo · R reset · Q quit";
 

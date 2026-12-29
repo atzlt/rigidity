@@ -90,8 +90,8 @@ export interface EntityHandle<S extends GameState, A> {
  *
  * @example
  * import { Container, Graphics } from "pixi.js";
- * import type { Direction, Entity, GameState } from "rigidity/core";
- * import type { EntityVisualFactory, EntityVisuals } from "rigidity/pixi";
+ * import type { Direction, Entity, GameState } from "@atzlt/rigidity/core";
+ * import type { EntityVisualFactory, EntityVisuals } from "@atzlt/rigidity/pixi";
  *
  * interface SwitchEntity extends Entity { type: "switch"; glow: number; }
  * interface MyState extends GameState { map: boolean[][]; entities: SwitchEntity[]; }
@@ -196,8 +196,8 @@ export type EntityVisualFactory<S extends GameState, A, E extends Entity = Entit
  * registered motion for changes that should animate.
  *
  * @example
- * import type { Entity, GameState } from "rigidity/core";
- * import type { SpriteVisualSpec } from "rigidity/pixi";
+ * import type { Entity, GameState } from "@atzlt/rigidity/core";
+ * import type { SpriteVisualSpec } from "@atzlt/rigidity/pixi";
  *
  * interface BoxEntity extends Entity { type: "box"; locked: boolean; }
  * interface MyState extends GameState { map: boolean[][]; entities: BoxEntity[]; }

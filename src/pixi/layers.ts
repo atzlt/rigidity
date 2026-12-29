@@ -22,8 +22,8 @@ import type { VisualContext } from "./visual";
  *
  * @example
  * import { Container, Graphics } from "pixi.js";
- * import type { Direction, GameState } from "rigidity/core";
- * import { cellRect, type CustomLayerDefinition } from "rigidity/pixi";
+ * import type { Direction, GameState } from "@atzlt/rigidity/core";
+ * import { cellRect, type CustomLayerDefinition } from "@atzlt/rigidity/pixi";
  *
  * interface MyState extends GameState { map: boolean[][]; entities: []; dark: boolean[][]; }
  * type MyAction = Direction;

@@ -27,7 +27,7 @@ export interface LevelState extends GameState {
 }
 ```
 
-The imports for this file are `Direction`, `Entity`, and `GameState` from `rigidity/core`.
+The imports for this file are `Direction`, `Entity`, and `GameState` from `@atzlt/rigidity/core`.
 
 Compared with the push puzzle, the state has one extra field: `colors`. Each walkable cell stores a color number as well as its walkable flag in `map`. The state describes only the active room, while the host controller tracks which level is mounted. A portal entity carries `toLevel`, so stepping on it tells the host which room to mount next.
 

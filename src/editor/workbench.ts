@@ -95,7 +95,7 @@ function shortcutLabel(win: Window | null): string {
  * a DOM environment.
  *
  * @example
- * import { mountWorkbench } from "rigidity/editor";
+ * import { mountWorkbench } from "@atzlt/rigidity/editor";
  *
  * const workbench = mountWorkbench({
  *   game: pushGame,

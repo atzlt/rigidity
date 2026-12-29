@@ -50,7 +50,7 @@ viewport or map dimensions change.
 ## Examples
 
 ```ts
-import { cellCenter, cellRect, createProjection } from "rigidity/pixi";
+import { cellCenter, cellRect, createProjection } from "@atzlt/rigidity/pixi";
 
 const projection = createProjection({ x: 40, y: 24 }, 48, 48);
 cellRect(projection, 1, 2); // { x: 88, y: 120, width: 48, height: 48 }
@@ -63,7 +63,7 @@ import {
   reflectProjection,
   scaleProjection,
   translateProjection,
-} from "rigidity/pixi";
+} from "@atzlt/rigidity/pixi";
 
 projection: reflectProjection(
   translateProjection(scaleProjection(fixedProjection({ cellSize: 48 }), 1.25), {

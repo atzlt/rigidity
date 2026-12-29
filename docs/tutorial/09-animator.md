@@ -25,8 +25,8 @@ Why put a visual effect in the rules at all? Because the rule is the part that k
 Now we need to teach Rigidity what `bump` means. The default animator already understands `transition`, `spawn`, and `despawn`, but it has never heard of `bump`. We can register a new **motion** for it. Let’s create `src/animator.ts`:
 
 ```ts
-import type { Direction } from "rigidity/core";
-import { createDefaultAnimator, visualContent, type Motion } from "rigidity/pixi";
+import type { Direction } from "@atzlt/rigidity/core";
+import { createDefaultAnimator, visualContent, type Motion } from "@atzlt/rigidity/pixi";
 import type { PushState } from "./level";
 
 export const pushAnimator = createDefaultAnimator<PushState, Direction>({
@@ -60,7 +60,7 @@ pushAnimator.register("bump", bump);
 Inside `bump`:
 
 - `delta.id` is the entity the delta is about. `api.entity(id)` looks up that piece’s visual on screen. The check `if (typeof delta.id !== "number") return;` guards against malformed delta data.
-- `visualContent(handle.visual)` returns the visual's `content` display object, or its `root` when no `content` is set. The GSAP Pixi plugin is registered when `rigidity/pixi` is imported, so `pixi: { scale: ... }` can animate Pixi properties. The target scale is 1.12 times the current scale. `yoyo` and `repeat` return it to its starting scale. The final argument, `0`, starts the pulse at the beginning of the shared timeline, alongside the slide.
+- `visualContent(handle.visual)` returns the visual's `content` display object, or its `root` when no `content` is set. The GSAP Pixi plugin is registered when `@atzlt/rigidity/pixi` is imported, so `pixi: { scale: ... }` can animate Pixi properties. The target scale is 1.12 times the current scale. `yoyo` and `repeat` return it to its starting scale. The final argument, `0`, starts the pulse at the beginning of the shared timeline, alongside the slide.
 
 Let’s import `pushAnimator` in `src/presentation.ts` and set `animator: pushAnimator` in `pushPresentation`. Moving or pushing now slides the pieces while they pulse.
 

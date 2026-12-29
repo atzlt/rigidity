@@ -172,7 +172,7 @@ export interface Rules<S extends GameState, A> {
  *   samePos,
  *   stepPos,
  *   type Direction,
- * } from "rigidity/core";
+ * } from "@atzlt/rigidity/core";
  *
  * const pushRules = defineRules<PushState, Direction>({
  *   step(draft, direction) {

@@ -20,7 +20,7 @@ The game object owns no runtime resources; the same definition can be mounted by
 Use `GameRuntime` when the host already created a Pixi `Application` and needs to manage the stage, HUD, or resize events:
 
 ```ts
-import { GameRuntime } from "rigidity/pixi";
+import { GameRuntime } from "@atzlt/rigidity/pixi";
 
 const runtime = new GameRuntime<MyState, MyAction>({
   game: myGame,
@@ -60,7 +60,7 @@ Options:
 `play(game, initialState, options)` creates a Pixi application, builds a runtime with the full app screen as the default viewport, mounts it, and returns a handle:
 
 ```ts
-import { play } from "rigidity/pixi";
+import { play } from "@atzlt/rigidity/pixi";
 
 const handle = await play(myGame, initialState, {
   container: document.getElementById("app")!,

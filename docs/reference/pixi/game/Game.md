@@ -27,8 +27,8 @@ same state and action types.
 ## Examples
 
 ```ts
-import type { Direction, GameState, Rules } from "rigidity/core";
-import type { Game, Presentation } from "rigidity/pixi";
+import type { Direction, GameState, Rules } from "@atzlt/rigidity/core";
+import type { Game, Presentation } from "@atzlt/rigidity/pixi";
 
 interface MyState extends GameState { entities: []; }
 declare const myRules: Rules<MyState, Direction>;

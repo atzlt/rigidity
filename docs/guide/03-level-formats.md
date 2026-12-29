@@ -15,7 +15,7 @@ The parser may use temporary data while converting the text. The game receives o
 text ──format.parse──▶ initial game state S ──GameRuntime/play──▶ rules/runtime
 ```
 
-The parser itself lives in the host or alongside the game code. The workbench receives it as a `LevelFormat<S>` value from the `rigidity/editor` entry:
+The parser itself lives in the host or alongside the game code. The workbench receives it as a `LevelFormat<S>` value from the `@atzlt/rigidity/editor` entry:
 
 ```ts
 interface LevelFormat<S extends GameState = GameState> {
@@ -38,7 +38,7 @@ For an ASCII push-puzzle level, we can define a small state shape and parse each
 
 ```ts
 import { Point } from "pixi.js";
-import { addEntity, type Entity, type GameState, type Grid } from "rigidity/core";
+import { addEntity, type Entity, type GameState, type Grid } from "@atzlt/rigidity/core";
 
 interface PushState extends GameState {
   map: Grid<boolean>;
@@ -108,7 +108,7 @@ If a game needs programmatic levels in tests or tools, skip text: construct the 
 ### A note on `stringify`
 
 ```ts
-import { entitiesOfType, entityById } from "rigidity/core";
+import { entitiesOfType, entityById } from "@atzlt/rigidity/core";
 
 export function stringifyPushLevel(state: PushState): string {
   const player = entityById(state, state.playerId);

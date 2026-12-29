@@ -1,11 +1,11 @@
 # 13. Level workbench
 
-The optional `rigidity/editor` entry provides a browser workbench for editing level text. It parses the text into an initial state and runs the supplied game. Gameplay does not depend on the workbench; import it only in tools or routes that need it.
+The optional `@atzlt/rigidity/editor` entry provides a browser workbench for editing level text. It parses the text into an initial state and runs the supplied game. Gameplay does not depend on the workbench; import it only in tools or routes that need it.
 
 ## Mounting the workbench
 
 ```ts
-import { mountWorkbench } from "rigidity/editor";
+import { mountWorkbench } from "@atzlt/rigidity/editor";
 
 const workbench = mountWorkbench({
   game: { rules: pushRules, presentation: pushPresentation },
@@ -114,11 +114,11 @@ Each member has one responsibility:
 
 ## Lazy loading and bundle boundaries
 
-`rigidity/editor` depends on CodeMirror packages. Dynamic import keeps them out of the initial gameplay bundle:
+`@atzlt/rigidity/editor` depends on CodeMirror packages. Dynamic import keeps them out of the initial gameplay bundle:
 
 ```ts
 async function openEditor(): Promise<void> {
-  const { mountWorkbench } = await import("rigidity/editor");
+  const { mountWorkbench } = await import("@atzlt/rigidity/editor");
   void mountWorkbench({ game: myGame, format: myFormat, initialText: myText });
 }
 ```
@@ -139,7 +139,7 @@ Parse errors and `play` or session-creation errors appear in the status bar thro
 
 ## Things to watch for
 
-- **Static import in a gameplay-only bundle.** Dynamic-import `rigidity/editor` when the editor is optional.
+- **Static import in a gameplay-only bundle.** Dynamic-import `@atzlt/rigidity/editor` when the editor is optional.
 - **Expecting the workbench to style itself.** Provide host CSS for `.rigidity-workbench*` classes; otherwise it is functional but plain.
 - **Passing rules, presentation, hooks, or title separately.** Supply one `game`, and put visual lifecycle animations in its `Presentation.lifecycle`.
 - **Forgetting `parse` validation.** `format.parse` must throw meaningful errors; the workbench validates through it.

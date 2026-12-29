@@ -130,7 +130,7 @@ function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
  * @see createSession
  * @see restoreSession
  * @example
- * import { createSession } from "rigidity/core";
+ * import { createSession } from "@atzlt/rigidity/core";
  *
  * const session = createSession(pushRules, initialState);
  * expect(session.history).toHaveLength(1);
@@ -288,7 +288,7 @@ export class Session<S extends GameState, A> {
  *
  * @see restoreSession
  * @example
- * import { createSession } from "rigidity/core";
+ * import { createSession } from "@atzlt/rigidity/core";
  *
  * const session = createSession(pushRules, parseLevel(levelText));
  * session.dispatch("right");
@@ -317,7 +317,7 @@ export function createSession<S extends GameState, A>(
  * @see SessionHistory
  * @example
  * import { cloneDeep } from "lodash";
- * import { restoreSession } from "rigidity/core";
+ * import { restoreSession } from "@atzlt/rigidity/core";
  *
  * const savedHistory = cloneDeep(session.history);
  * const restored = restoreSession(rules, savedHistory);

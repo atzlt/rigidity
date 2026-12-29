@@ -4,10 +4,10 @@ Rules live on the headless side of Rigidity. They decide what an action means, w
 
 ## State is plain, cloneable data
 
-Every game state extends `GameState` from `rigidity/core`:
+Every game state extends `GameState` from `@atzlt/rigidity/core`:
 
 ```ts
-import type { Direction, Entity, GameState, Grid } from "rigidity/core";
+import type { Direction, Entity, GameState, Grid } from "@atzlt/rigidity/core";
 
 type DungeonEntity =
   | Entity<"wall">
@@ -59,7 +59,7 @@ The core provides helpers for finding, adding, and removing entities. They accep
 | Each entity needs a non-zero `id` that is unique in the state and stays unchanged while that entity exists. The runtime uses `id` to match entities to their visuals after each turn. `addEntity` returns the created entity; use its returned `id` when another part of the state needs to refer to it, as in this example. Do not rely on the numeric sequence used to assign ids. |
 
 ```ts
-import { addEntity } from "rigidity/core";
+import { addEntity } from "@atzlt/rigidity/core";
 
 const state: DungeonState = { map, entities: [], playerId: 0, turn: 0 };
 
@@ -90,7 +90,7 @@ Breadth-first search checks nodes by distance from the start. Use `bfs` to find 
 
 ```ts
 import { Point } from "pixi.js";
-import { bfs, isWalkable } from "rigidity/core";
+import { bfs, isWalkable } from "@atzlt/rigidity/core";
 
 function reachableFrom(state: DungeonState, start: Point) {
   return bfs<Point, string>({

@@ -39,8 +39,8 @@ turns.
 
 ```ts
 import { Container, Graphics } from "pixi.js";
-import type { Direction, Entity, GameState } from "rigidity/core";
-import type { EntityVisualFactory, EntityVisuals } from "rigidity/pixi";
+import type { Direction, Entity, GameState } from "@atzlt/rigidity/core";
+import type { EntityVisualFactory, EntityVisuals } from "@atzlt/rigidity/pixi";
 
 interface SwitchEntity extends Entity { type: "switch"; glow: number; }
 interface MyState extends GameState { map: boolean[][]; entities: SwitchEntity[]; }

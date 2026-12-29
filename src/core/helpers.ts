@@ -246,7 +246,7 @@ export interface BFSResult<Node, Key> {
  *
  * @example
  * import { Point } from "pixi.js";
- * import { bfs, isWalkable } from "rigidity/core";
+ * import { bfs, isWalkable } from "@atzlt/rigidity/core";
  *
  * const map = [
  *   [false, false, false, false],

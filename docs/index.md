@@ -30,10 +30,10 @@ Rigidity is a small TypeScript framework for grid-based, turn-based puzzle games
 
 The framework is split into three entry points:
 
-| Entry point       | What it contains                                                                 |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `rigidity/core`   | State, entities, core helpers, typed rules, deltas, and sessions.                |
-| `rigidity/pixi`   | Projection, entity visuals, layers, animator, runtime, explicit input, `play()`. |
-| `rigidity/editor` | An optional CodeMirror workbench for editing and running level text.             |
+| Entry point              | What it contains                                                                 |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `@atzlt/rigidity/core`   | State, entities, core helpers, typed rules, deltas, and sessions.                |
+| `@atzlt/rigidity/pixi`   | Projection, entity visuals, layers, animator, runtime, explicit input, `play()`. |
+| `@atzlt/rigidity/editor` | An optional CodeMirror workbench for editing and running level text.             |
 
 Read the [tutorial](./tutorial/index.md) for a complete small game built from scratch, the [advanced tour](./advanced-tour/index.md) for a concise look at custom layers and multi-level sessions in the second example, the [guide](./guide/index.md) for the main features and design model, or browse the generated [API reference](./reference/index.md).

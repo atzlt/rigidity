@@ -33,8 +33,8 @@ remains responsible for the canvas background, page layout, and CSS.
 ## Examples
 
 ```ts
-import type { Direction, GameState } from "rigidity/core";
-import { boardLayer, entityLayer, fixedProjection, type Presentation } from "rigidity/pixi";
+import type { Direction, GameState } from "@atzlt/rigidity/core";
+import { boardLayer, entityLayer, fixedProjection, type Presentation } from "@atzlt/rigidity/pixi";
 
 interface MyState extends GameState { map: boolean[][]; entities: []; }
 type MyAction = Direction;

@@ -7,7 +7,7 @@ The history is an array of state snapshots. Its first entry is the initial state
 ## Creating and restoring a session
 
 ```ts
-import { createSession, restoreSession, type SessionHistory } from "rigidity/core";
+import { createSession, restoreSession, type SessionHistory } from "@atzlt/rigidity/core";
 
 const session = createSession(rules, initialState);
 ```

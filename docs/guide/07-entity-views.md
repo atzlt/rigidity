@@ -7,8 +7,8 @@ Entity visuals connect logical entities to Pixi display objects. Put a visual de
 Use a sprite spec when its options describe the whole visual. Use a factory function when you need to create multiple Pixi objects, draw custom geometry, or attach pointer listeners. The factory returns an `EntityVisual` describing the objects it created and optional layout, animation, and cleanup behavior.
 
 ```ts
-import type { Entity, GameState } from "rigidity/core";
-import type { EntityVisuals } from "rigidity/pixi";
+import type { Entity, GameState } from "@atzlt/rigidity/core";
+import type { EntityVisuals } from "@atzlt/rigidity/pixi";
 
 interface BoxEntity extends Entity {
   type: "box";
@@ -46,8 +46,8 @@ For example, annotate a factory when you want to name its entity subtype explici
 
 ```ts
 import { Container, Graphics } from "pixi.js";
-import type { Entity, GameState } from "rigidity/core";
-import type { EntityVisualFactory, EntityVisuals } from "rigidity/pixi";
+import type { Entity, GameState } from "@atzlt/rigidity/core";
+import type { EntityVisualFactory, EntityVisuals } from "@atzlt/rigidity/pixi";
 
 interface BoxEntity extends Entity {
   type: "box";
@@ -100,7 +100,7 @@ The [`SpriteVisualSpec<S, E>` reference](/reference/pixi/visual/SpriteVisualSpec
 Each sprite option accepts a literal or a callback `(entity, state) => value`. The callback receives the entity and current state. Use it when appearance depends on either; otherwise provide a literal.
 
 ```ts
-import type { EntityVisuals } from "rigidity/pixi";
+import type { EntityVisuals } from "@atzlt/rigidity/pixi";
 
 const entityVisuals: EntityVisuals<MyState, MyAction> = {
   player: {
@@ -128,7 +128,7 @@ const entityVisuals: EntityVisuals<MyState, MyAction> = {
 Rigidity evaluates callbacks when it creates the sprite and when `visual.update(entity, state)` is called. State changes alone do not reevaluate them. If a rule returns an `update` delta for a discrete appearance change, this motion reapplies the sprite options using the after-state:
 
 ```ts
-import { createDefaultAnimator } from "rigidity/pixi";
+import { createDefaultAnimator } from "@atzlt/rigidity/pixi";
 
 const animator = createDefaultAnimator<MyState, MyAction>();
 
@@ -156,7 +156,7 @@ The factory's first argument is `VisualContext<S>`, a set of values and services
 
 ```ts
 import { Container, Graphics } from "pixi.js";
-import type { EntityVisuals } from "rigidity/pixi";
+import type { EntityVisuals } from "@atzlt/rigidity/pixi";
 
 const entityVisuals: EntityVisuals<MyState, MyAction> = {
   switch: (ctx, entity) => {
@@ -232,8 +232,8 @@ To change the visual's position inside its cell, position its children inside `r
 Declare bindings on the visual. Set the display property to the initial entity value in the factory, using the same mapping. The animator then controls that property during bound animations.
 
 ```ts
-import type { Entity, GameState } from "rigidity/core";
-import type { EntityVisualFactory } from "rigidity/pixi";
+import type { Entity, GameState } from "@atzlt/rigidity/core";
+import type { EntityVisualFactory } from "@atzlt/rigidity/pixi";
 import { Container } from "pixi.js";
 
 interface GlowEntity extends Entity {

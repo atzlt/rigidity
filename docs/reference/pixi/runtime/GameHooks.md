@@ -46,8 +46,8 @@ navigation.
 ## Examples
 
 ```ts
-import type { Direction, GameState, Session } from "rigidity/core";
-import type { GameHooks } from "rigidity/pixi";
+import type { Direction, GameState, Session } from "@atzlt/rigidity/core";
+import type { GameHooks } from "@atzlt/rigidity/pixi";
 
 interface MyState extends GameState { map: boolean[][]; entities: []; }
 type MyAction = Direction;

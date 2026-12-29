@@ -75,8 +75,8 @@ Use `GameRuntime` when the host already owns a Pixi application; use
 
 ```ts
 import type { Application } from "pixi.js";
-import type { Direction, GameState, SessionHistory } from "rigidity/core";
-import { GameRuntime } from "rigidity/pixi";
+import type { Direction, GameState, SessionHistory } from "@atzlt/rigidity/core";
+import { GameRuntime } from "@atzlt/rigidity/pixi";
 
 interface MyState extends GameState { map: boolean[][]; entities: []; }
 type MyAction = Direction;

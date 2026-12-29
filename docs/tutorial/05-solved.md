@@ -1,6 +1,6 @@
 # 5. Win when every box reaches a goal
 
-We need one more question answered by our rules: when is the puzzle finished? For this game, a level is complete when every box is standing on a goal. Let’s add `samePos` to the `rigidity/core` imports in `src/rules.ts`, then replace `isSolved`:
+We need one more question answered by our rules: when is the puzzle finished? For this game, a level is complete when every box is standing on a goal. Let’s add `samePos` to the `@atzlt/rigidity/core` imports in `src/rules.ts`, then replace `isSolved`:
 
 ```ts
   isSolved(state) {

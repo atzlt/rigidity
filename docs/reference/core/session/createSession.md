@@ -22,7 +22,7 @@ session is returned and the exception propagates to the caller.
 ## Examples
 
 ```ts
-import { createSession } from "rigidity/core";
+import { createSession } from "@atzlt/rigidity/core";
 
 const session = createSession(pushRules, parseLevel(levelText));
 session.dispatch("right");

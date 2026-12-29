@@ -34,8 +34,8 @@ registered motion for changes that should animate.
 ## Examples
 
 ```ts
-import type { Entity, GameState } from "rigidity/core";
-import type { SpriteVisualSpec } from "rigidity/pixi";
+import type { Entity, GameState } from "@atzlt/rigidity/core";
+import type { SpriteVisualSpec } from "@atzlt/rigidity/pixi";
 
 interface BoxEntity extends Entity { type: "box"; locked: boolean; }
 interface MyState extends GameState { map: boolean[][]; entities: BoxEntity[]; }

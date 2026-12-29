@@ -117,7 +117,7 @@ A full-cell shading layer uses `create` to make its Pixi objects. Its `layout` a
 
 ```ts
 import { Container, Graphics } from "pixi.js";
-import { cellRect, type CustomLayerDefinition, type Layer } from "rigidity/pixi";
+import { cellRect, type CustomLayerDefinition, type Layer } from "@atzlt/rigidity/pixi";
 
 const shadeLayer: CustomLayerDefinition<MyState, MyAction> = {
   create(ctx): Layer<MyState, MyAction> {
