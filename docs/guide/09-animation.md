@@ -1,8 +1,8 @@
 # 9. The default animator
 
-A transition describes what changed; the animator decides how it plays. The default animator turns a transition's ordered deltas into one GSAP timeline. It handles movement in screen pixels, numeric property tweens, spawn and despawn host fades, and automatic changed-binding animations. It is also a registry of motions keyed by delta type, so games can add or override behavior without rebuilding the animator.
+A transition describes a state change and its deltas. The default animator turns those deltas into one GSAP timeline. It moves entity hosts, animates numeric visual properties, and fades hosts when entities appear or disappear. Register a motion to handle a game-specific delta or replace one of the built-in behaviors.
 
-## The animator contract
+## Animator responsibilities and contract
 
 ```ts
 interface Animator<S extends GameState, A> {
@@ -13,7 +13,15 @@ interface Animator<S extends GameState, A> {
 type AnimatorFactory<S extends GameState, A> = (ctx: AnimatorContext<S, A>) => Animator<S, A>;
 ```
 
-When the runtime builds the scene, it calls `presentation.animator` or uses `createDefaultAnimator<S, A>()`. The factory receives:
+An animator plays one transition and leaves surviving visuals and hosts ready for the next turn. The runtime creates and removes hosts, but it does not reset surviving visuals to match the after-state when animation ends. Each motion must finish at its intended value and restore temporary transforms before `play()` resolves.
+
+The animator's other obligations are:
+
+- `play(transition)` must resolve when animation finishes or is cancelled. Before it resolves, surviving hosts and visuals must have the values the next turn expects. The runtime waits for `play` before running hooks and keeps actions locked while it is pending.
+- `cancel()` must stop in-flight work and resolve the pending `play` promise. The runtime calls it when a superseding undo or reset starts, when `quit()` or `unmount()` begins, when `setViewport()` interrupts an active animation, and on teardown.
+- Errors thrown or rejected from `play` are caught by the runtime, logged as `rigidity: animator failed`, and cleanup still runs when the transition is current. Do not use exceptions as normal cancellation.
+
+When the runtime builds the scene, it calls `presentation.animator` or uses `createDefaultAnimator<S, A>()`. The factory runs once per mounted runtime and receives:
 
 ```ts
 interface AnimatorContext<S extends GameState, A> {
@@ -24,13 +32,11 @@ interface AnimatorContext<S extends GameState, A> {
 }
 ```
 
-`entity(id)` returns the live handle `{ id, host, visual }`, including visuals pending removal. `host` is the runtime-owned container positioned in screen pixels; `visual` is the game's `EntityVisual`. `projection` and `shared` are live views of the mounted runtime's resources.
-
-`play(transition)` builds a fresh paused timeline and resolves on completion or cancellation. `cancel()` kills the active timeline and resolves the pending `play` promise.
+`entity(id)` returns the handle `{ id, host, visual }` for a mounted entity. A removed entity stays available until its animation ends. `host` is the container the runtime positions; `visual` is the entity's [`EntityVisual`](/reference/pixi/visual/EntityVisual). The context also provides the current projection, a per-runtime shared-object map, and a texture resolver.
 
 ## Creating and extending the default animator
 
-`createDefaultAnimator` returns a callable animator factory with a `register` method:
+`createDefaultAnimator` returns an animator factory with a `register` method. A factory creates an animator for each runtime mount:
 
 ```ts
 const animator = createDefaultAnimator<MyState, MyAction>({
@@ -44,13 +50,15 @@ animator.register("bump", (delta, api) => {
 const presentation: Presentation<MyState, MyAction> = { animator };
 ```
 
+The `timing` option sets built-in animation durations in seconds and a GSAP easing name. `motions` provides the initial delta-to-motion table. `register(type, motion)` adds a handler or replaces the handler for that delta type; it returns the factory so calls can be chained.
+
 Options:
 
-- `timing`: partial override of `move`, `spawn`, `remove`, and `ease`; all durations are in seconds, while `ease` is a GSAP ease name.
+- `timing`: partial override of `move`, `spawn`, `remove`, and `ease`; durations are in seconds, while `ease` is a GSAP ease name.
 - `motions`: optional initial map of delta type to motion; entries override built-ins for the same type.
 - `register(type, motion)`: adds a new delta type or replaces a built-in motion for that type, returning the same factory for chaining.
 
-A motion has this shape:
+A motion runs synchronously while the timeline is paused. It receives a delta and a `MotionContext`, which provides the timeline, transition snapshots, entity lookup, projection, and timing:
 
 ```ts
 type Motion<S, A> = (delta: Delta, ctx: MotionContext<S, A>) => void;
@@ -73,6 +81,8 @@ interface MotionContext<S, A> {
   ): void;
 }
 ```
+
+A motion's responsibility is to add timeline work for its delta; it must not call `play()`, `kill()`, or `await`. The animator plays the timeline after processing all deltas.
 
 ## What `play` does
 
@@ -119,7 +129,7 @@ A delta type with no registered motion contributes no custom timeline work. Its 
 
 For each delta with a numeric `id`:
 
-1. Find `handle = ctx.entity(id)` and `before`/`after` entity snapshots.
+1. Find `handle = ctx.entity(id)` and the `before` and `after` entity snapshots.
 2. For each `[property, binding]` in `handle.visual.tween`, check that both before and after values are numbers and differ.
 3. Tween the binding target's numeric property from `binding.map(before)` to `binding.map(after)`, using `timing.move` and `timing.ease`.
 4. Claim `${id}:${property}` in the per-transition set; the first tween for that property wins.
@@ -132,7 +142,7 @@ Details:
 - The mapped start value is written before adding the tween, so paused timeline construction leaves the target at its before visual state.
 - Explicit `transition.to` keys claim their property before the automatic pass. A property declared both as `to.glow` and as a binding is tweened once, using the explicit value.
 
-A visual must initialize a bound visual property in the factory from the initial entity or state so mount shows the right value; after that, the animator owns the property when it tweens through the binding. There is no `preserveAlpha` flag: bindings target whatever display object the visual owns (for example `visual.root` or a sprite), while runtime host fades are separate.
+A visual initializes a bound visual property in its factory from the initial entity so mount shows the right value; after that, the animator owns the property when it tweens through the binding. Bindings target whatever display object the visual owns (for example `visual.root` or a sprite), while runtime host fades are separate.
 
 ## Timeline positions and timing
 
@@ -152,20 +162,20 @@ Timing comes from animator options, never from a presentation theme:
 ## Cancellation and failure behavior
 
 - `cancel()` kills the active GSAP timeline and resolves the pending `play` promise.
-- The runtime calls `cancel()` when undo/reset supersedes a busy transition, when quit or unmount begins, and on teardown.
-- The runtime generation check decides whether a superseded transition may finalize or run hooks. Animator cancellation just ensures the awaited promise wakes up.
+- The runtime calls `cancel()` when undo or reset supersedes a busy transition, when `setViewport()` interrupts an active transition, and when quit or unmount begins.
+- The runtime generation check prevents a superseded transition from finalizing or running hooks. `cancel()` must also resolve the pending `play()` promise; that lets the old pipeline wake up, notice it is stale, and stop.
 - If `animator.play` rejects, the runtime catches it, logs `rigidity: animator failed`, and continues cleanup when the generation still matches. Non-GSAP work started in a custom motion is not cancellable by the default animator; use a custom animator for that.
 - When a timeline has zero duration, the default animator advances it to its end before completing so target values (for example zero-duration moves or tint changes) are applied.
 
 ## Cleanup and end-state ownership
 
-Cleanup after animation does not call `visual.update` and does not snap surviving hosts. It:
+After `play()` resolves, the runtime:
 
 1. destroys removed hosts and visuals;
 2. re-sorts entity hosts;
 3. updates custom layers with `(after, undefined)`.
 
-The animator owns visual end state. Built-in tweens end at their declared targets; a custom motion that changes a visual-owned property or host must leave that property where the next turn expects it. If a visual needs a complete appearance replacement that cannot be expressed as a tween, call its optional `visual.update(...)` from that custom motion.
+Built-in tweens end at their declared targets. A custom motion that changes a visual-owned property or host must leave it at the value the next turn expects. For a discrete state-derived change such as a texture swap, register a motion that calls `visual.update(afterEntity, afterState, transition)`. Use a tween binding for numeric properties that should interpolate.
 
 ## When the default animator is enough
 
@@ -177,11 +187,11 @@ Use it with data and registered motions for:
 - special entity effects: custom delta plus `animator.register`;
 - board-wide timed effects: custom delta (optionally no entity `id`) plus a registered motion.
 
-Replace it with a custom animator when we need non-GSAP async work, full scheduling control, or different cancellation and promise semantics. See [chapter 10](./10-custom-animation.md).
+Replace it with a custom animator when non-GSAP async work, full scheduling control, or different cancellation and promise semantics are needed.
 
-## Common pitfalls
+## Things to watch for
 
-- **Expecting a property to change without a delta, binding, or motion.** The runtime never calls `visual.update` automatically, so only declared tween bindings and registered motions change visuals during turns.
+- **Expecting a visual callback to refresh itself.** If appearance is derived from state, implement `visual.update` and call it from the motion that handles the change; use a tween binding for numeric values that should interpolate.
 - **Replacing a built-in motion without preserving its work.** Registering `"transition"`, `"spawn"`, or `"despawn"` replaces that motion for the default animator.
 - **Adding a manual tween and an automatic binding for the same property.** Exclude one side or expect two concurrent tweens.
 - **Relying on unresolved play promises.** The default animator resolves on completion and cancellation; custom animators must do the same.

@@ -1,10 +1,49 @@
 # 8. Layers and shared context
 
-Some visuals do not belong to one entity: floor and grid drawing, darkness masks, reachable-cell hints, traces, tooltips, or background patterns. Rigidity models all of these as **layers**. Array order is the paint order, and custom layers are ordinary objects with the same lifecycle, so there is no separate overlay concept and no global z-index band table.
+Some visuals do not belong to one entity: floor and grid drawing, darkness masks, reachable-cell hints, traces, tooltips, or background patterns. Rigidity models all of these as **layers**. Array order is the paint order, and custom layers follow the same lifecycle as built-in ones, so there is no separate overlay concept and no global z-index band table.
+
+## Layer definitions and the `Layer` contract
+
+`Presentation.layers` is a bottom-to-top array of layer definitions. A layer is one Pixi container and its drawing behavior. The runtime draws each container in array order: earlier layers appear behind later layers.
+
+```ts
+type LayerDefinition<S extends GameState, A> =
+  CustomLayerDefinition<S, A> | EntityLayerDefinition<S>;
+```
+
+A custom layer definition creates the live layer when the runtime mounts. An entity layer definition instead tells the runtime which entities to draw there. The custom definition has this shape:
+
+```ts
+interface CustomLayerDefinition<S extends GameState, A> {
+  create(ctx: VisualContext<S>): Layer<S, A>;
+}
+```
+
+`create` runs once each time a runtime mounts. It creates the layer's Pixi objects and returns the live layer. Draw projection-sized geometry in `layout`, which the runtime calls after creating all layers and whenever the viewport or map dimensions change. `boardLayer` returns a custom definition; `entityLayer` returns an entity-layer definition.
+
+The object returned by `create` implements `Layer<S, A>`:
+
+```ts
+interface Layer<S extends GameState, A> {
+  readonly root: Container;
+  layout?(projection: Projection): void;
+  update?(state: S, transition?: Transition<S, A>): void;
+  destroy?(): void;
+}
+```
+
+Each member has a distinct responsibility:
+
+- **`root`** is the Pixi `Container` holding the layer's drawings. The runtime adds it to the scene in the layer's array position. Draw in stage pixels; use `cellRect(ctx.projection, x, y)` for a cell's pixel bounds.
+- **`layout(projection)`** draws geometry based on cell size or screen position. The runtime calls it on mount and when the viewport or map dimensions change. It does not run for ordinary state changes.
+- **`update(state, transition?)`** redraws when game state changes. The runtime calls it on mount, during transition reconciliation, and after animation cleanup. The optional transition tells the layer which change is being presented; omit it when the drawing only depends on the latest state.
+- **`destroy()`** runs before the runtime destroys `root`. It releases non-container resources and shared-context entries it owns. Do not destroy `root` yourself.
+
+`create` allocates, `layout` owns geometry for the current projection, `update` owns state-change repainting, and the runtime owns when each runs and when the root is destroyed.
 
 ## The layer stack
 
-`Presentation.layers` is an ordered, bottom-to-top list of layer definitions:
+A presentation can place any mix of custom and entity layers in one array:
 
 ```ts
 layers: [
@@ -17,66 +56,48 @@ layers: [
 ];
 ```
 
-- Array order is paint order. The first root is drawn at the back; the last is drawn on top.
-- A custom layer is `{ create(ctx): Layer }`; the runtime calls `create` once on mount, adds `layer.root` in stack order, then calls `layout` once after all layers are created to paint it, and destroys it on teardown.
-- `boardLayer(options?)` is a built-in custom layer that fills walkable cells and draws grid lines from `state.map` using the current projection. Its style options live on the layer; passing no options uses readable defaults.
-- `entityLayer(options?)` is the runtime-backed built-in layer that displays a selected subset of entity visuals. See below.
-- Omitting `layers` from a presentation uses `[boardLayer(), entityLayer()]`. Passing `layers: []` paints no layers at all.
+Array order is paint order. The first root is drawn at the back and the last is drawn on top. Omitting `layers` from a presentation uses `[boardLayer(), entityLayer()]`; passing `layers: []` paints no layers at all.
 
-## The `Layer` contract
-
-```ts
-interface Layer<S extends GameState, A> {
-  readonly root: Container;
-  update?(state: S, transition?: Transition<S, A>): void;
-  layout?(projection: Projection): void;
-  destroy?(): void;
-}
-```
-
-The runtime calls:
-
-- `create(ctx)` once on mount. Allocate persistent containers and graphics here, and publish any shared handles; do not draw pixel geometry yet.
-- `layout(projection)` once on mount after all layers have been created, and again whenever the viewport or grid extent changes. Draw pixel geometry at logical cell positions here using `ctx.projection` and the live `ctx.state`.
-- `update(state, transition)` only for layers that must repaint when state changes within the same mounted runtime. It is called on mount after `layout` with `(state, undefined)`, during reconcile with `(afterState, transition)`, and during finalize with `(afterState, undefined)`. Transition-aware drawing can differ while an animation is running versus after it settles. A layer whose appearance only changes with the projection, or whose state changes are handled by the animator and a fresh runtime mount, can omit it.
-- `destroy()` before the runtime destroys `layer.root`. Release non-container resources and shared-context entries here; do not destroy `root` yourself.
-
-`root` is added directly to the runtime's stage root in screen coordinates. Layers must not assume a board-local coordinate system; use `cellRect(ctx.projection, x, y)` for all cell placement.
+There is no theme object shared by layers. Each layer owns its colors, fonts, and drawing code.
 
 ## Built-in board layer
 
-`boardLayer(options?)` is an ordinary `Layer` implementation. Options include `fill`, `gridColor`, `gridAlpha`, and `gridWidth`. It reads `state.map` and `ctx.projection` in both `update` and `layout`, so it follows board extent, state changes, and viewport changes.
+`boardLayer(options?)` returns a `CustomLayerDefinition` whose live layer fills walkable cells and draws grid lines from `state.map` using the current projection. Its style options live on the definition; passing no options uses readable defaults. Options include `fill`, `gridColor`, `gridAlpha`, and `gridWidth`.
 
-If a game wants a different board style or no board, replace or omit it:
+The board layer reads `state.map` and `ctx.projection` in both `layout` and `update`, so it follows board extent, state changes, and viewport changes. To use a different floor style or no board at all, replace or omit it:
 
 ```ts
 layers: [
-  customFloorLayer(), // or []
+  customFloorLayer(), // or omit the board entry entirely
   entityLayer(),
 ];
 ```
 
-There is no theme object shared by layers. Each layer owns its own colors, fonts, and drawing code.
-
 ## Entity layers and multiple entity layers
 
-`entityLayer(options?)` creates a built-in layer that mounts entity visuals:
+`entityLayer(options?)` returns an `EntityLayerDefinition<S>` rather than a custom definition:
 
 ```ts
-interface EntityLayerOptions<S> {
+interface EntityLayerDefinition<S extends GameState> {
+  readonly kind: "entity-layer";
+  readonly include: (entity: Entity, state: S) => boolean;
+}
+
+interface EntityLayerOptions<S extends GameState> {
   include?: (entity: Entity, state: S) => boolean;
 }
 ```
 
-Each entity layer instance:
+The runtime recognizes entity layers and owns their contents. Each occurrence of `entityLayer()` is an independent layer with its own container whose children are runtime-managed entity hosts. For each host inside that layer, the runtime:
 
-- owns a `Container` whose children are runtime-managed entity hosts;
-- creates, updates, and destroys visuals for entities matching `include` (default: all entities);
-- positions hosts from the projection and sorts them by projected row, then `visual.order`, then state order, then id;
+- creates, updates ordering for, and destroys visuals for entities matching `include` (default: all entities);
+- positions hosts from the projection and sorts them by projected row, then `visual.order`, then state order, then `id`;
 - runs `visual.layout(projection)` when the projection changes;
-- keeps a removed host until animation finalizes, then destroys it.
+- keeps a removed host alive until cleanup, then destroys it.
 
-Multiple entity layers are allowed. They are separate entries in the layer stack, so an ordinary custom layer can sit between them:
+The `include` predicate selects membership; each entity may match **at most one** entity layer. If two predicates match the same entity, mounting fails with an explicit error rather than drawing duplicate visuals. Entities matching no entity layer have no visual at all. The animator's entity lookup is global across all entity layers, so movement and custom motions work for every displayed entity regardless of which layer owns its host.
+
+Multiple entity layers are allowed, and an ordinary custom layer can sit between them:
 
 ```ts
 layers: [
@@ -88,66 +109,66 @@ layers: [
 ];
 ```
 
-Rules for membership:
-
-- Each entity may match **at most one** entity layer. If two predicates match the same entity, mounting fails with an explicit error rather than drawing duplicate visuals.
-- Entities matching no entity layer have no visual.
-- The animator's entity lookup is global across all entity layers, so movement and custom motions work for every entity regardless of which entity layer displays it.
-- Filters should generally depend on stable entity properties. If an entity moves between entity layers between states, its old visual is destroyed and a new one is created in the target layer.
+Filters should generally depend on stable entity properties. If an entity moves between entity layers between states, the runtime destroys its old host and visual and creates a new one in the target layer.
 
 ## Custom layer example
 
-A full-cell shading layer driven by state is just a custom layer:
+A full-cell shading layer uses `create` to make its Pixi objects. Its `layout` and `update` methods draw the cells that should be shaded:
 
 ```ts
-function shadeLayer(): LayerDefinition<MyState, MyAction> {
-  return {
-    create(ctx): Layer<MyState, MyAction> {
-      const root = new Container();
-      const graphics = new Graphics();
-      root.addChild(graphics);
+import { Container, Graphics } from "pixi.js";
+import { cellRect, type CustomLayerDefinition, type Layer } from "rigidity/pixi";
 
-      const draw = (state: MyState) => {
-        graphics.clear();
-        let drew = false;
-        for (let y = 0; y < state.dark.length; y++) {
-          for (let x = 0; x < state.dark[y].length; x++) {
-            if (!state.dark[y][x]) continue;
-            const rect = cellRect(ctx.projection, x, y);
-            graphics.rect(rect.x, rect.y, rect.width, rect.height);
-            drew = true;
-          }
+const shadeLayer: CustomLayerDefinition<MyState, MyAction> = {
+  create(ctx): Layer<MyState, MyAction> {
+    const root = new Container();
+    const graphics = new Graphics();
+    root.addChild(graphics);
+
+    const draw = (state: MyState) => {
+      graphics.clear();
+      let drew = false;
+      for (let y = 0; y < state.dark.length; y++) {
+        for (let x = 0; x < state.dark[y].length; x++) {
+          if (!state.dark[y][x]) continue;
+          const rect = cellRect(ctx.projection, x, y);
+          graphics.rect(rect.x, rect.y, rect.width, rect.height);
+          drew = true;
         }
-        if (drew) graphics.fill({ color: 0x000000, alpha: 0.5 });
-      };
+      }
+      if (drew) graphics.fill({ color: 0x000000, alpha: 0.5 });
+    };
 
-      return {
-        root,
-        layout() {
-          draw(ctx.state);
-        },
-      };
-    },
-  };
-}
+    return {
+      root,
+      layout() {
+        draw(ctx.state);
+      },
+      update(state) {
+        draw(state);
+      },
+    };
+  },
+};
 ```
 
-`create` allocates the root and graphics, and `layout` owns every drawing pass: the runtime calls it once on mount and again when the projection changes, using the live `ctx.state` and `ctx.projection`. This layer omits `update` because the darkness pattern is fixed for the lifetime of one runtime. A layer whose shading changes after accepted moves or reset could add `update(state)` to redraw from each after-state. Place the layer after `entityLayer()` if it should cover entities, or before if it should sit behind them. The same pattern implements backgrounds, traces, reachability hints, and tooltips.
+`create` allocates the root container and its graphics. `layout` draws using the current projection. `update` redraws after state changes. Place the layer after `entityLayer()` to cover entities, or before it to draw behind them. The same structure works for backgrounds, traces, reachability hints, and tooltips.
 
 ## Shared context
 
-All visuals, layers, and animators receive the runtime's `VisualContext.shared` (or `AnimatorContext.shared`), a per-runtime `Map<unknown, unknown>`. Use it to coordinate resources without module-level globals:
+Visuals, layers, and animators can use `shared`, a per-runtime `Map<unknown, unknown>`, to pass objects between components:
 
-- tooltip and trace handles shared between a shadow visual and custom layers;
+- tooltip and trace handles shared between an entity visual and custom layers;
 - cached textures or graphics keyed by a symbol;
 - small helper objects scoped to one mounted runtime.
 
-The map is reset when a new runtime mounts, so separate levels and applications do not leak shared handles. Cleanup in `destroy` should remove entries it owns when necessary. Do not store game state in `shared`; state belongs in the session.
+The map is created fresh for each runtime mount, so separate levels and applications do not leak shared handles. A component that stores an entry owns it and should delete it in `destroy` when necessary. Do not store game state in `shared`; state belongs in the session.
 
-## Common mistakes
+## Things to watch for
 
-- **Drawing in `create` instead of `layout`.** `create` should allocate persistent objects; `layout` paints pixel geometry from the projection and live state. A layer that draws in `create` will not be redrawn when the projection changes.
-- **Using fixed board pixel coordinates.** Always derive cell positions from `cellRect(ctx.projection, x, y)`; a layer is in screen pixels and must respond to `layout`.
+- **Drawing in `create` instead of `layout`.** `create` only allocates persistent objects and returns the layer. `layout` paints pixel geometry from the projection and live state; geometry drawn in `create` will not be redrawn when the projection changes.
+- **Treating `Layer` and `CustomLayerDefinition` as the same type.** `CustomLayerDefinition` has `create`; `Layer` has `root`, `layout`, `update`, and `destroy`. The runtime calls `create`, owns `root`, and destroys it.
+- **Using fixed board pixel coordinates.** Always derive cell positions from `cellRect(ctx.projection, x, y)`; layers paint in stage pixels and must respond to `layout`.
 - **Assuming one entity layer.** Multiple entity layers are ordinary stack entries; use `include` predicates as a partition.
 - **Drawing a shadow or overlay through a special API.** Use a custom layer and place it in the stack where it belongs.
 - **Mutating state from a layer.** Layers read state and transitions; they do not change game state.

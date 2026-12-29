@@ -2,199 +2,41 @@
 
 # Helpers
 
-Source: `src/core/helpers.ts`
+<div class="api-meta api-symbol"><span class="api-kind">Module</span><span>Source: `src/core/helpers.ts`</span></div>
 
 ## Interfaces
 
-### BFSOptions
+| Name | Summary |
+| --- | --- |
+| <span id="bfsoptions"></span>[`BFSOptions`](/reference/core/helpers/BFSOptions) | Options for searching an unweighted graph breadth-first. Breadth-first search examines all nodes one step from a start before nodes two steps away. See each property for how it controls the search. |
+| <span id="bfsresult"></span>[`BFSResult`](/reference/core/helpers/BFSResult) | The result of a [`bfs`](/reference/core/helpers/bfs) search. `found` and `visited` are JavaScript `Map` objects: collections that associate keys with nodes. It contains: |
 
-Search configuration for `bfs`.
+## Types
 
-```ts
-export interface BFSOptions<Node, Key> {
-  starts: readonly Node[];
-  neighbours: (node: Node) => Iterable<Node>;
-  keyOf: (node: Node) => Key;
-  filter?: (node: Node) => boolean;
-  earlyExit?: (node: Node) => boolean;
-}
-```
+| Name | Summary |
+| --- | --- |
+| <span id="direction"></span>[`Direction`](/reference/core/helpers/Direction) | One of the four cardinal moves on a grid: up, down, left, or right. Directions are strings, so they can be used directly as game actions or keyboard-binding values. Use `toVec` to convert one to a fresh Pixi `Point` when calculating coordinates. |
+| <span id="grid"></span>[`Grid`](/reference/core/helpers/Grid) | Read-only two-dimensional data indexed as `grid[y][x]`. |
 
-**Member details**
+## Constants
 
-- `starts` — Nodes to seed the queue; each start is visited and included in `found` regardless of `filter`.
-- `neighbours` — Returns neighbours to consider from `node`; unreachable nodes are filtered before insertion.
-- `keyOf` — Maps a node to a key used for deduplication, maps, and path lookup.
-- `filter` — Optional acceptance predicate applied to neighbours; rejected neighbours are neither visited nor included in `found`.
-- `earlyExit` — Optional predicate checked on each dequeued node; returning true stops further expansion.
-
-### BFSResult
-
-Result of a breadth-first traversal, including shortest-path reconstruction.
-
-```ts
-export interface BFSResult<Node, Key> {
-  found: Map<Key, Node>;
-  visited: Map<Key, Node>;
-  path: (target: Key) => Node[] | null;
-}
-```
-
-**Member details**
-
-- `found` — Every node seen during traversal, keyed by `keyOf`; starts are included even if `filter` rejects them.
-- `visited` — Unique nodes reached and queued, keyed by `keyOf`, including the starts.
-- `path` — Shortest path from any start to `target`, reconstructed from first discovery, or `null` when `target` was not visited.
-
-## Type aliases
-
-### Direction
-
-The four cardinal grid directions.
-
-```ts
-export type Direction = "up" | "down" | "left" | "right";
-```
-
-### Grid
-
-Read-only two-dimensional array indexed as `grid[y][x]`; rows may be ragged.
-
-```ts
-export type Grid<T> = ReadonlyArray<ReadonlyArray<T>>;
-```
+| Name | Summary |
+| --- | --- |
+| <span id="direction_vector"></span>`DIRECTION_VECTOR` | Shared cell-space unit vectors for each direction. `up` is `(0, -1)` and `right` is `(1, 0)`. |
+| <span id="directions"></span>`DIRECTIONS` | All cardinal directions in a stable traversal order: up, down, left, right. Use this list when generating neighbours so search and rule behavior are deterministic. |
 
 ## Functions
 
-### add
-
-Returns a new `Point` with `x = a.x + b.x` and `y = a.y + b.y`.
-
-```ts
-function add(a: Point, b: Point): Point;
-```
-
-### bfs
-
-Generic breadth-first search from one or more starts. Starts are always
-visited even if `filter` would reject them; neighbours must pass `filter`
-before being visited. `earlyExit` stops expansion when it returns true for a
-dequeued node. Returns all seen nodes and a `path(target)` reconstructor.
-
-```ts
-import { Point } from "pixi.js";
-import { bfs, isWalkable } from "rigidity/core";
-
-const result = bfs<Point, string>({
-  starts: [player.pos],
-  neighbours: (p) => [
-    new Point(p.x + 1, p.y),
-    new Point(p.x - 1, p.y),
-    new Point(p.x, p.y + 1),
-    new Point(p.x, p.y - 1),
-  ],
-  keyOf: (p) => `${p.x},${p.y}`,
-  filter: (p) => isWalkable(state.map, p),
-});
-const reachable = result.found.get("3,1"); // Point or undefined
-const shortest = result.path("4,1"); // Point[] | null
-```
-
-```ts
-function bfs<Node, Key>(options: BFSOptions<Node, Key>): BFSResult<Node, Key>;
-```
-
-### cellAt
-
-Returns `grid[y][x]`, or `undefined` when the row or column is outside the grid.
-
-```ts
-function cellAt<T>(grid: Grid<T>, x: number, y: number): T | undefined;
-```
-
-### gridHeight
-
-Number of rows in a grid (`grid.length`).
-
-```ts
-function gridHeight(grid: Grid<unknown>): number;
-```
-
-### gridWidth
-
-Length of the widest row in a grid, or 0 for an empty grid.
-
-```ts
-function gridWidth(grid: Grid<unknown>): number;
-```
-
-### inBounds
-
-True when `x` and `y` are integers naming an existing row and column; out-of-range coordinates return false.
-
-```ts
-function inBounds(grid: Grid<unknown>, x: number, y: number): boolean;
-```
-
-### isWalkable
-
-True when `pos` is an integer cell inside the map and `map[y][x] === true`. Missing or non-integer cells are not walkable.
-
-```ts
-function isWalkable(map: Grid<boolean>, pos: Point): boolean;
-```
-
-### maskToPoints
-
-Returns a fresh `Point` for each true cell of `mask`, in row-major order.
-
-```ts
-function maskToPoints(mask: Grid<boolean>): Point[];
-```
-
-### samePos
-
-True when both coordinates match.
-
-```ts
-function samePos(a: Point, b: Point): boolean;
-```
-
-### stepPos
-
-Returns a new `Point` one cell from `pos` in `direction`.
-
-```ts
-function stepPos(pos: Point, direction: Direction): Point;
-```
-
-### toVec
-
-Returns a fresh unit `Point` pointing in `direction`.
-
-```ts
-function toVec(direction: Direction): Point;
-```
-
-## Variables
-
-### DIRECTION_VECTOR
-
-Shared cell-space unit vectors for each direction (`up` is `(0, -1)`). Use `toVec` when a fresh point is needed.
-
-```ts
-export const DIRECTION_VECTOR: Readonly<Record<Direction, Point>> = {
-  up: new Point(0, -1),
-  down: new Point(0, 1),
-  left: new Point(-1, 0),
-  right: new Point(1, 0),
-};
-```
-
-### DIRECTIONS
-
-All directions in the fixed order `up`, `down`, `left`, `right`.
-
-```ts
-export const DIRECTIONS: readonly Direction[] = ["up", "down", "left", "right"];
-```
+| Name | Summary |
+| --- | --- |
+| <span id="add"></span>[`add`](/reference/core/helpers/add) | Adds two points component by component and returns a fresh `Point`. Neither input is changed. |
+| <span id="bfs"></span>[`bfs`](/reference/core/helpers/bfs) | Searches an unweighted graph breadth-first. See [`BFSOptions`](/reference/core/helpers/BFSOptions) and [`BFSResult`](/reference/core/helpers/BFSResult) for the input and result contracts. |
+| <span id="cellat"></span>[`cellAt`](/reference/core/helpers/cellAt) | Reads one cell without throwing for a missing row or column. |
+| <span id="gridheight"></span>[`gridHeight`](/reference/core/helpers/gridHeight) | Returns the number of rows in `grid`, including empty rows. |
+| <span id="gridwidth"></span>[`gridWidth`](/reference/core/helpers/gridWidth) | Returns the length of the widest row. Empty grids and grids of empty rows return `0`. |
+| <span id="inbounds"></span>[`inBounds`](/reference/core/helpers/inBounds) | Checks whether integer coordinates name an existing cell. |
+| <span id="iswalkable"></span>[`isWalkable`](/reference/core/helpers/isWalkable) | Tests whether `pos` names a walkable map cell. |
+| <span id="masktopoints"></span>[`maskToPoints`](/reference/core/helpers/maskToPoints) | Converts a boolean grid mask into cell coordinates. |
+| <span id="samepos"></span>[`samePos`](/reference/core/helpers/samePos) | Compares two points by their coordinates, not by object identity. |
+| <span id="steppos"></span>[`stepPos`](/reference/core/helpers/stepPos) | Returns the neighboring cell one unit from `pos` in `direction`. The input point is not changed. |
+| <span id="tovec"></span>[`toVec`](/reference/core/helpers/toVec) | Returns a fresh unit `Point` pointing in `direction`. |

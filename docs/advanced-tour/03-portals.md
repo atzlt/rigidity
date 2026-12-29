@@ -6,9 +6,7 @@ The rules in `examples/advanced/rules.ts` only handle one room at a time. An ord
 player.pos = target;
 const deltas: Delta[] = [{ type: "transition", id: player.id, to: { pos: target } }];
 
-const portal = (entitiesOfType(draft, "portal") as PortalEntity[]).find((entity) =>
-  samePos(entity.pos, target),
-);
+const portal = entitiesOfType(draft, "portal").find((entity) => samePos(entity.pos, target));
 if (portal) {
   const portalDelta: PortalDelta = { type: "portal", id: player.id, toLevel: portal.toLevel };
   deltas.push(portalDelta);
@@ -20,7 +18,7 @@ That is all the rules do at a portal. They leave the current level, report the d
 
 ## Each level keeps its own history
 
-A session is a rules object paired with an array of states. The array starts with the level’s initial state and ends with its current state; the earlier entries are its undo history. The rules stay outside that array, and `session.history` exposes the array as read-only data. Resetting pushes the initial state onto the same array, and undoing pops the last state.
+A session records an array of state snapshots. The first state is the level's initial state, the last is current, and earlier states can be restored with undo. Reset appends the initial state; undo removes the current state. The rules are stored separately from this history.
 
 `examples/advanced/game.ts` exports the plain `game` definition and an `AdvancedGame` controller. The controller keeps the current runtime handle, the active level id, and one stack of portal checkpoints:
 
@@ -56,7 +54,14 @@ move(action: AdvancedAction): void {
 
 undo(): void {
   if (!this.handle || this.switching || this.disposed) return;
-  // ...
+  if (this.handle.session.canUndo) {
+    this.handle.runtime.undo();
+    return;
+  }
+  const checkpoint = this.portalHistory.pop();
+  if (!checkpoint) return;
+  this.switching = true;
+  this.switchTo(checkpoint.levelId, checkpoint.history, game);
 }
 
 reset(): void {
@@ -150,7 +155,7 @@ undo(): void {
 
 Undo within a room runs in place: the runtime is not destroyed and the board does not flicker. Undoing past the first state of a room crosses back through the portal and restores the saved history of the previous room. That restored runtime receives the saved history with its current state and earlier states intact, so the next undo continues through the previous room’s local history. It mounts through the same `game` definition as any other room, so the restored room plays its entrance animation too.
 
-Reset is just the active runtime’s reset:
+Reset delegates to the active runtime, so it restores this room's initial state without changing portal checkpoints:
 
 ```ts
 reset(): void {

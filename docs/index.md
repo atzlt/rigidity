@@ -2,8 +2,8 @@
 layout: home
 hero:
   name: Rigidity
-  text: A puzzle game framework that just works
-  tagline: Write rules and immediately get a playable prototype with out-of-the-box visuals, animations, and a built-in editor workbench.
+  text: Build turn-based grid puzzles
+  tagline: Define game rules and state; add Pixi visuals, animation, input, and an optional in-browser level editor.
   actions:
     - theme: brand
       text: Start the tutorial
@@ -19,11 +19,11 @@ hero:
       link: /reference/
 features:
   - title: Modularity
-    details: Rigidity is split into a small headless core, a Pixi presentation layer, and an optional editor. A game takes only the parts it needs.
-  - title: Flexibility
-    details: Almost every visual choice has a replacement path. Change the projection, visuals, layers, animation, input, or hosting without rewriting the game logic.
+    details: Rigidity is split into a small headless core, a Pixi presentation layer, and an optional editor. A game takes only the parts it needs, and could easily swap out any module it wants to replace.
   - title: Out-of-the-box experience
-    details: Start with rules and sprites, and Rigidity fills in sessions with undo, reset, sensible default visuals and animation, a resize-aware player, and a workbench for trying levels in the browser. Swap out the defaults any time the game calls for it.
+    details: Start with rules and sprites. Rigidity supplies sessions with undo and reset, default visuals and animation, resize-aware board layout, and an optional browser workbench. Replace each default when your game needs different behavior.
+  - title: Well documented
+    details: Carefully and thoroughly documented, with guides and tours of various depths. Whether trying to get your hands on, or looking for technical details, the docs have you covered.
 ---
 
 Rigidity is a small TypeScript framework for grid-based, turn-based puzzle games. It provides the reusable pieces of level-based puzzle games while leaving rules, art, page styling, and host UI in your hands.

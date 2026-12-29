@@ -13,8 +13,10 @@ npm install rigidity pixi.js gsap
 `pixi.js` and `gsap` are peer dependencies and must be installed in your project. Rigidity is consumed through three package entry points:
 
 ```ts
-import { defineRules, createSession } from "rigidity/core";
-import { play, GameRuntime } from "rigidity/pixi";
+import { Point } from "pixi.js";
+import { defineRules, type Entity, type GameState } from "rigidity/core";
+import { play, type EntityVisuals, type Game } from "rigidity/pixi";
+import { Point } from "pixi.js";
 // Lazily, when an editor route is needed:
 const { mountWorkbench } = await import("rigidity/editor");
 ```
@@ -24,10 +26,18 @@ Rigidity ships TypeScript source through its `exports` map; Vite compiles it wit
 ## Minimal example
 
 ```ts
-import { createSession, defineRules, type GameState } from "rigidity/core";
-import { play } from "rigidity/pixi";
+import { defineRules, type Entity, type GameState } from "rigidity/core";
+import { play, type EntityVisuals, type Game } from "rigidity/pixi";
 
-const rules = defineRules<GameState>({
+interface Player extends Entity {
+  type: "player";
+}
+
+interface State extends GameState {
+  entities: Player[];
+}
+
+const rules = defineRules<State, string>({
   step() {
     return null;
   },
@@ -36,16 +46,20 @@ const rules = defineRules<GameState>({
   },
 });
 
-const initialState: GameState = {
+const initialState: State = {
   map: [
     [false, false, false],
     [false, true, false],
     [false, false, false],
   ],
-  entities: [],
+  entities: [{ id: 1, type: "player", pos: new Point(1, 1) }],
 };
-const session = createSession(rules, initialState);
-await play(session, {
+const entityVisuals: EntityVisuals<State, string> = {
+  player: { texture: "player", size: 0.9 },
+};
+const game: Game<State, string> = { rules, presentation: { entityVisuals } };
+
+await play(game, initialState, {
   container: document.getElementById("app")!,
   resizeTo: document.getElementById("app"),
 });

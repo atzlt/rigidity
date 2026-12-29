@@ -14,7 +14,7 @@ export const pushPresentation: Presentation<PushState, Direction> = {
       tint: 0x3d8f6f,
       order: 0,
     },
-    box: { create: createBoxVisual },
+    box: createBoxVisual,
     player: {
       texture: Texture.WHITE,
       size: 0.86,

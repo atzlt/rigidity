@@ -60,7 +60,7 @@ pushAnimator.register("bump", bump);
 Inside `bump`:
 
 - `delta.id` is the entity the delta is about. `api.entity(id)` looks up that piece’s visual on screen. The check `if (typeof delta.id !== "number") return;` guards against malformed delta data.
-- `visualContent(handle.visual)` gives us the drawing to animate. Rigidity registers GSAP’s Pixi plugin when `rigidity/pixi` is imported, so the `pixi: { ... }` properties below work without extra setup. We read the drawing’s current scale and tween to `1.12` times that value, so every piece pulses by the same proportion instead of shrinking toward an absolute scale. The box visual sets its pivot at the cell center, and sprites scale around their anchor, so the pulse grows from each piece’s center rather than its upper-left corner. `yoyo` and `repeat` bring it back to where it started. The last argument, `0`, places this animation at the very start of the turn, at the same time as the slide, because all effects in a turn share one timeline.
+- `visualContent(handle.visual)` returns the visual's `content` display object, or its `root` when no `content` is set. The GSAP Pixi plugin is registered when `rigidity/pixi` is imported, so `pixi: { scale: ... }` can animate Pixi properties. The target scale is 1.12 times the current scale. `yoyo` and `repeat` return it to its starting scale. The final argument, `0`, starts the pulse at the beginning of the shared timeline, alongside the slide.
 
 Let’s import `pushAnimator` in `src/presentation.ts` and set `animator: pushAnimator` in `pushPresentation`. Moving or pushing now slides the pieces while they pulse.
 

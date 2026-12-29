@@ -6,28 +6,27 @@ import { cellRect, type Projection } from "./projection";
 import type { VisualContext } from "./visual";
 
 /**
- * Live custom layer instance created by a `LayerDefinition`. Its `root` is
- * added directly to the runtime's stage in layer-stack order; the runtime owns
- * placement of the root and destroys it on teardown.
+ * A custom drawing layer mounted directly on the game stage. The runtime adds
+ * `root` in layer-stack order and destroys it on teardown. Draw in stage
+ * pixels, using the projection (and `cellRect`) for board geometry rather than
+ * treating a layer as cell-local space.
  *
- * Layering is paint order, not a coordinate system: layers draw directly in
- * stage pixels and must derive every cell rectangle from `ctx.projection`
- * (usually through `cellRect`). On mount the runtime calls `create(ctx)` once
- * for each definition, adds the returned roots in stack order, then calls
- * `layout(projection)` on custom layers after all layers exist. `layout` also
- * runs whenever the viewport or map dimensions change, and is the place to
- * draw projection-dependent geometry. `update(state, transition)` is optional
- * and is called on mount after `layout`, during reconcile with the after-state
- * and transition, and during finalize with `(afterState, undefined)` for
- * layers that repaint when state changes within the same mounted runtime.
- * Omit `update` when the layer only depends on the projection or when a fresh
- * runtime mount handles the new state. `destroy` runs before the runtime
- * destroys `root`; release shared-context entries and other non-container
- * resources there, but do not destroy `root` yourself.
+ * The runtime calls `layout` after creating all layers and whenever the
+ * viewport or map dimensions change. Use `update` when the layer also depends
+ * on game state; it runs during mount, transition reconciliation, and after
+ * animation cleanup. `destroy` is for releasing resources outside the Pixi
+ * tree—do not destroy `root` yourself.
+ *
+ * @see CustomLayerDefinition
+ * @see LayerDefinition
  *
  * @example
  * import { Container, Graphics } from "pixi.js";
+ * import type { Direction, GameState } from "rigidity/core";
  * import { cellRect, type CustomLayerDefinition } from "rigidity/pixi";
+ *
+ * interface MyState extends GameState { map: boolean[][]; entities: []; dark: boolean[][]; }
+ * type MyAction = Direction;
  *
  * const shadeLayer: CustomLayerDefinition<MyState, MyAction> = {
  *   create(ctx) {
@@ -65,7 +64,9 @@ export interface Layer<S extends GameState, A> {
    * `(state, undefined)`, during reconcile with `(afterState, transition)`, and
    * after animation finalizes with `(afterState, undefined)`. Omit it when the
    * layer depends only on the projection or its state changes are handled by a
-   * fresh runtime mount.
+   * fresh runtime mount. The optional argument is a {@link Transition}.
+   *
+   * @see layout
    */
   update?(state: S, transition?: Transition<S, A>): void;
   /**
@@ -80,31 +81,52 @@ export interface Layer<S extends GameState, A> {
 }
 
 /**
- * Factory for one custom entry in the ordered layer stack. `create` runs once
- * per runtime mount with the live `VisualContext`; allocate persistent objects
- * there and return a `Layer` whose `layout` draws pixel geometry. The runtime
- * adds `layer.root` in stack order and calls `destroy` on teardown.
+ * Factory for one custom entry in the ordered layer stack.
+ *
+ * `create` runs once each time a runtime mounts. Use its live {@link VisualContext}
+ * to allocate persistent objects, then return the `Layer` that owns them. The
+ * runtime adds `layer.root` at this definition's position in the layer stack,
+ * calls `layout` when projection geometry must be redrawn, and calls `destroy`
+ * during teardown.
+ *
+ * @see Layer
+ * @see Presentation.layers
  */
 export interface CustomLayerDefinition<S extends GameState, A> {
   /** Creates the layer for one mounted runtime. Runs once per mount; do not draw projection geometry yet. */
   create(ctx: VisualContext<S>): Layer<S, A>;
 }
 
-/** Options for the built-in entity layer. */
+/**
+ * Selection options for {@link entityLayer}.
+ *
+ * The filter is evaluated against each entity and its current state. A matched
+ * entity belongs to exactly one entity layer; overlapping filters cause mount
+ * to fail rather than drawing an entity twice.
+ *
+ * @see entityLayer
+ * @see EntityLayerDefinition
+ */
 export interface EntityLayerOptions<S extends GameState> {
-  /** Selects the entities displayed by this layer. Defaults to all entities. Each entity may match at most one entity layer. */
+  /** Selects the entities displayed by this layer. Defaults to all entities. Each entity may match at most one entity layer. @see entityLayer */
   include?: (entity: Entity, state: S) => boolean;
 }
 
 /**
- * Built-in definition that mounts entity visuals matching `include`. Each
- * occurrence is an independent stack layer with its own container; entities
+ * One built-in entity-rendering layer definition.
+ *
+ * The runtime mounts visuals for entities matching `include`. Each occurrence
+ * is an independent stack layer with its own container; entities
  * are matched by `id` and each entity may belong to at most one entity layer.
  * Entities matching no entity layer have no visual, and an entity matching
  * more than one entity layer throws during mount. Entity hosts inside a layer
  * are ordered by projected row, then `visual.order`, then state order, then id.
  * The animator's entity lookup is global across all entity layers, so motions
  * still work for entities displayed by any entity layer.
+ *
+ * @see entityLayer
+ * @see EntityLayerOptions
+ * @see LayerDefinition
  */
 export interface EntityLayerDefinition<S extends GameState> {
   /** Discriminator used by the runtime to recognize entity layers. */
@@ -113,11 +135,26 @@ export interface EntityLayerDefinition<S extends GameState> {
   readonly include: (entity: Entity, state: S) => boolean;
 }
 
-/** One entry in `Presentation.layers`: either a custom layer factory or a built-in entity layer definition. */
+/**
+ * One entry in a presentation's bottom-to-top layer stack.
+ *
+ * Custom layers provide a factory; entity layers are definitions returned by
+ * `entityLayer`. Repeating a definition creates another independent layer
+ * instance at that position in the stack.
+ *
+ * @see Presentation.layers
+ * @see CustomLayerDefinition
+ * @see EntityLayerDefinition
+ */
 export type LayerDefinition<S extends GameState, A> =
   CustomLayerDefinition<S, A> | EntityLayerDefinition<S>;
 
-/** Options for the built-in board layer. */
+/**
+ * Colors and line styling for `boardLayer`.
+ *
+ * These values belong to the board layer; they do not style custom layers or
+ * the host application's canvas background.
+ */
 export interface BoardLayerOptions {
   /** Fill color for walkable cells. Defaults to `0x1c2940`. */
   fill?: ColorSource;
@@ -171,10 +208,9 @@ function cellBoundaries(
 }
 
 /**
- * Built-in board layer. Fills walkable cells from `state.map` and strokes
- * grid lines along unique cell boundaries using the active projection. Style
- * options belong to the layer; it redraws from live state in both `update` and
- * `layout`, so map and projection changes are reflected.
+ * Creates a layer that fills walkable map cells and draws their grid lines.
+ * It redraws when the map or projection changes. Use `entityLayer` separately
+ * to draw entities; these options affect only the board.
  *
  * @example
  * layers: [

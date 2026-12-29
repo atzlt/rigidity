@@ -2,89 +2,23 @@
 
 # Entities
 
-Source: `src/core/entities.ts`
+<div class="api-meta api-symbol"><span class="api-kind">Module</span><span>Source: `src/core/entities.ts`</span></div>
+
+## Interfaces
+
+| Name | Summary |
+| --- | --- |
+| <span id="entity"></span>[`Entity`](/reference/core/entities/Entity) | An object on the game board. Keep its `id` stable while it exists: the runtime uses that identity to preserve its visual across state snapshots. `type` selects the visual definition, and `pos` is its integer cell coordinate. Treat `pos` as a value and assign a new `Point` when moving an entity; an older snapshot may share the existing point. |
+| <span id="gamestate"></span>[`GameState`](/reference/core/entities/GameState) | The minimum shape of a level's state. `map` marks walkable cells and `entities` contains the objects on the board; extend `GameState` with game-specific data such as goals or a move counter. |
 
 ## Functions
 
-### addEntity
-
-Copies `entity`, assigns the next fresh id, appends the copy to
-`state.entities`, and returns it. `state` is mutated in place.
-
-```ts
-function addEntity<S extends GameState, E extends Omit<Entity, "id">>(
-  state: S,
-  entity: E,
-): E & { id: number };
-```
-
-### entitiesAt
-
-Returns entities whose `pos` equals `pos`, in state order.
-
-```ts
-function entitiesAt<E extends Entity>(state: { entities: readonly E[] }, pos: Point): E[];
-```
-
-### entitiesOfType
-
-Returns entities whose `type` equals `type`, with their `type` field narrowed to `T`.
-
-```ts
-function entitiesOfType<E extends Entity, T extends string>(
-  state: { entities: readonly E[] },
-  type: T,
-): (E & { type: T })[];
-```
-
-### entityById
-
-Finds the entity whose `id` equals `id`, or returns `undefined`.
-
-```ts
-function entityById<E extends Entity>(
-  state: { entities: readonly E[] },
-  id: number,
-): E | undefined;
-```
-
-### findEntities
-
-Returns all entities matching `predicate`, in state order.
-
-```ts
-function findEntities<E extends Entity>(
-  state: { entities: readonly E[] },
-  predicate: (entity: E) => boolean,
-): E[];
-```
-
-### findEntity
-
-Returns the first entity matching `predicate`, or `undefined`.
-
-```ts
-function findEntity<E extends Entity>(
-  state: { entities: readonly E[] },
-  predicate: (entity: E) => boolean,
-): E | undefined;
-```
-
-### nextEntityId
-
-Returns an id greater than every id in `entities`, starting from 1 for an empty list.
-
-```ts
-function nextEntityId(entities: readonly Entity[]): number;
-```
-
-### removeEntity
-
-Removes the first entity with `id` from `state.entities` in place and returns it, or `undefined` when absent.
-
-```ts
-function removeEntity<E extends Entity>(
-  state: { entities: E[] },
-  id: number,
-): E | undefined;
-```
+| Name | Summary |
+| --- | --- |
+| <span id="addentity"></span>[`addEntity`](/reference/core/entities/addEntity) | Adds a new entity to a mutable game state. |
+| <span id="entitiesat"></span>[`entitiesAt`](/reference/core/entities/entitiesAt) | Finds every entity occupying the given cell. |
+| <span id="entitiesoftype"></span>[`entitiesOfType`](/reference/core/entities/entitiesOfType) | Returns the entities whose `type` matches the requested type. |
+| <span id="entitybyid"></span>[`entityById`](/reference/core/entities/entityById) | Finds one entity by its stable id. |
+| <span id="findentities"></span>[`findEntities`](/reference/core/entities/findEntities) | Returns all entities accepted by `predicate`. |
+| <span id="findentity"></span>[`findEntity`](/reference/core/entities/findEntity) | Returns the first entity accepted by `predicate`. |
+| <span id="removeentity"></span>[`removeEntity`](/reference/core/entities/removeEntity) | Removes and returns the entity with the requested id. |

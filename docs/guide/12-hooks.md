@@ -1,6 +1,6 @@
 # 12. Lifecycle hooks and presentation callbacks
 
-Hooks are the host's window into a runtime's lifecycle. They update HUDs, log transitions, persist progress, or navigate away. Visual-only lifecycle work — entrance animations, solved celebration, exit animation — belongs in `Presentation.lifecycle`, so scenes and the workbench can reuse it without duplicating code.
+Hooks let the host react while a game runs. Use them to update a HUD, save progress, or navigate away. Put board animations in `Presentation.lifecycle`; scenes and the workbench both use that presentation. Both callback groups receive `GameContext`, which contains the session and runtime.
 
 ## The hook interface
 
@@ -11,35 +11,43 @@ interface GameContext<S extends GameState, A> {
 }
 
 interface GameHooks<S extends GameState, A> {
-  start?(ctx: GameContext<S, A>): Awaitable<void>;
-  transition?(transition: Transition<S, A>, ctx: GameContext<S, A>): Awaitable<void>;
-  solved?(transition: Transition<S, A>, ctx: GameContext<S, A>): Awaitable<void>;
-  quit?(ctx: GameContext<S, A>): Awaitable<void>;
-  closed?(ctx: GameContext<S, A>): Awaitable<void>;
+  start?(ctx: GameContext<S, A>): void | Promise<void>;
+  transition?(transition: Transition<S, A>, ctx: GameContext<S, A>): void | Promise<void>;
+  solved?(transition: Transition<S, A>, ctx: GameContext<S, A>): void | Promise<void>;
+  quit?(ctx: GameContext<S, A>): void | Promise<void>;
+  closed?(ctx: GameContext<S, A>): void | Promise<void>;
 }
 ```
 
 Hooks are optional, may be synchronous or return a promise, and are passed on `GameRuntimeOptions` (and through `play()`'s options). `mountWorkbench` does not accept host hooks; its internal host hooks drive its status bar and return-to-editor flow.
 
-The runtime wraps hooks so failures are logged with `console.error("rigidity: <name> hook failed", error)` and do not abort the pipeline. A failing `transition` hook still allows presentation `solved` and `hooks.solved`; a failing `quit` hook still tears down and runs `closed`.
+Each hook has one responsibility:
+
+- `start` initializes host HUD or readiness state after the scene is mounted but before input is enabled.
+- `transition` reacts to every accepted step, undo, or reset after animation and cleanup.
+- `solved` reacts to a solved step after the solved presentation finishes.
+- `quit` runs host leaving work when a player quits.
+- `closed` runs host cleanup after the scene is destroyed.
+
+The runtime isolates hook failures: an error is logged with `console.error("rigidity: <name> hook failed", error)` and does not abort the pipeline. A failing `transition` hook still allows presentation `solved` and `hooks.solved`; a failing `quit` hook still tears down and runs `closed`.
 
 ## Presentation lifecycle callbacks
 
 ```ts
 interface PresentationLifecycle<S extends GameState, A> {
-  enter?(ctx: GameContext<S, A>): Awaitable<void>;
-  solved?(ctx: GameContext<S, A>): Awaitable<void>;
-  leave?(ctx: GameContext<S, A>): Awaitable<void>;
+  enter?(ctx: GameContext<S, A>): void | Promise<void>;
+  solved?(ctx: GameContext<S, A>): void | Promise<void>;
+  leave?(ctx: GameContext<S, A>): void | Promise<void>;
 }
 ```
 
-These callbacks belong to the game's `Presentation` and are shared by every host (scenes, `play`, workbench):
+These callbacks belong to the game's `Presentation` and are shared by every host (scenes, `play`, workbench). Each owns a visual stage of the scene:
 
-- `enter` — visual entrance after the scene is built, mounted, and input attached, before `hooks.start` and before input becomes ready. Also runs when a level runtime is mounted from a restored history.
-- `solved` — solved presentation; runs after `hooks.transition` and before `hooks.solved`, and only for a `step` transition that leaves the session solved.
-- `leave` — visual exit before teardown; runs on both `quit()` and `unmount()`.
+- `enter` runs the visual entrance after the scene is built, mounted, and input is attached, before `hooks.start` and before input becomes ready. It also runs when a runtime mounts from a restored history.
+- `solved` runs the solved presentation after `hooks.transition` and before `hooks.solved`, only for a `step` transition that leaves the session solved.
+- `leave` runs visual exit before teardown on both `quit()` and `unmount()`.
 
-Lifecycle failures are logged as `rigidity: presentation <name> failed` and isolated just like hooks.
+Lifecycle failures are logged as `rigidity: presentation <name> failed` and isolated like hooks; later stages still run.
 
 ## Exact ordering
 
@@ -82,9 +90,9 @@ Runs after the scene is built, input is attached, and presentation `enter` has s
 
 ### `transition(transition, ctx)`
 
-Runs after animation and cleanup for every accepted `step`, `undo`, and `reset`. It receives the full transition (`kind`, `action` for steps, `before`, `after`, `deltas`) and context. Typical uses: update HUD text, analytics, score, host messages.
+Runs after animation and cleanup for every accepted `step`, `undo`, and `reset`. It receives the full transition (`kind`, `action` for steps, `before`, `after`, `deltas`) and context. Typical uses are updating HUD text, analytics, score, and host messages.
 
-The runtime awaits it before proceeding; actions remain locked until it settles. It does not run for rejected actions or after teardown begins. Because presentation `solved` runs after this hook, a host can update solved-adjacent state here before a visual celebration begins, while `presentation.solved` is the place for board-level win animation.
+The runtime awaits it before proceeding; actions remain locked until it settles. It does not run for rejected actions or after teardown begins. Because presentation `solved` runs after this hook, host state adjacent to solving can be updated here before the board-level win animation begins.
 
 ### `solved(transition, ctx)`
 
@@ -94,7 +102,7 @@ Use it for host analytics, unlocking a next-level button, or navigating away. Th
 
 ### `quit(ctx)`
 
-`quit()` cancels any active transition and disables input, then invokes `hooks.quit` and `presentation.lifecycle.leave` concurrently. Both are awaited before the scene is destroyed. `ctx` has session and runtime; no transition is passed. Use `quit` for host-side leaving work (navigation, audio, persistence) and `leave` for visual exit animation.
+`quit()` cancels any active transition and disables input, then invokes `hooks.quit` and `presentation.lifecycle.leave` concurrently. Both are awaited before the scene is destroyed. `ctx` has `session` and `runtime`; no transition is passed. Use `quit` for host-side leaving work (navigation, audio, persistence) and `leave` for visual exit animation.
 
 `unmount()` is the silent host teardown path; it runs `leave` and `closed` without `quit`.
 
@@ -110,7 +118,7 @@ Hooks and lifecycle callbacks are awaited. An async `transition` hook, presentat
 
 Undo or reset can start while an earlier async transition or hook is pending. The runtime increments its generation, cancels animation, and ignores the older pipeline's later stages. A pending hook promise is not forcibly aborted; its side effects after the await may still occur, so keep long async callbacks tolerant of supersession or avoid long work in them.
 
-Errors from hooks and lifecycle are caught and logged; they do not stop subsequent stages. A callback that awaits forever will keep the runtime busy or closing indefinitely, which is a bug in the callback rather than a framework pause mechanism.
+Errors from hooks and lifecycle are caught and logged; they do not stop subsequent stages. A callback that awaits forever keeps the runtime busy or closing indefinitely, which is a bug in the callback rather than a framework pause mechanism.
 
 ## Patterns
 
@@ -140,7 +148,7 @@ const hooks: GameHooks<MyState, MyAction> = {
 
 ### Shared visual animation in lifecycle
 
-A game can put entrance, win, and exit animations in its `Presentation`:
+A game puts entrance, win, and exit animations in its `Presentation`:
 
 ```ts
 const presentation: Presentation<MyState, MyAction> = {
@@ -159,12 +167,12 @@ const presentation: Presentation<MyState, MyAction> = {
 };
 ```
 
-Use `runtime.entity(entity.id)` to reach visual handles. Host hooks then concentrate on status, audio, navigation, and data.
+Use `runtime.entity(id)` to reach visual handles. Host hooks then concentrate on status, audio, navigation, and data.
 
-## Common pitfalls
+## Things to watch for
 
-- **Doing board animation in a hook that should be presentation lifecycle.** Scene and workbench hosts would duplicate it; put visual enter/solved/leave in `Presentation.lifecycle`.
-- **Expecting `solved` to run after solved presentation ordering is reversed.** The order is transition hook → presentation solved → solved hook.
-- **Thinking `solved` fires on undo/reset.** It requires a step transition into solved status.
+- **Doing board animation in a hook that belongs in presentation lifecycle.** Scene and workbench hosts would duplicate it; put visual enter, solved, and leave in `Presentation.lifecycle`.
+- **Reversing solved ordering.** The order is transition hook, presentation solved, then solved hook.
+- **Expecting `solved` to fire on undo or reset.** It requires a step transition into solved status.
 - **Expecting `closed` before scene destruction.** It runs after destruction; the context and session are still available, but visuals are gone.
 - **Ignoring async duration.** Slow hooks keep actions locked or delay teardown; keep them purposeful.

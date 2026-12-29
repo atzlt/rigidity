@@ -2,319 +2,37 @@
 
 # Animator
 
-Source: `src/pixi/animator.ts`
+<div class="api-meta api-symbol"><span class="api-kind">Module</span><span>Source: `src/pixi/animator.ts`</span></div>
 
 ## Interfaces
 
-### Animator
+| Name | Summary |
+| --- | --- |
+| <span id="animator"></span>[`Animator`](/reference/pixi/animator/Animator) | An animator turns a state transition into visual motion. After a step, undo, or reset, the runtime gives the animator the before and after states and the ordered deltas describing the change. The animator moves, creates, removes, or otherwise updates the entity visuals, then resolves when that motion is finished. For a discrete state-derived appearance change, implement `visual.update` and call it from the motion for that change. Before resolving, leave each surviving host and visual in the representation the next transition expects; cleanup does not snap them to the after-state. The runtime waits for this before running transition hooks or accepting another game action. |
+| <span id="animatorcontext"></span>[`AnimatorContext`](/reference/pixi/animator/AnimatorContext) | Runtime services for an animator instance. [`AnimatorFactory`](/reference/pixi/animator/AnimatorFactory) receives this context when a runtime mounts. |
+| <span id="animatortiming"></span>[`AnimatorTiming`](/reference/pixi/animator/AnimatorTiming) | Durations and easing for the default animator's built-in motions. |
+| <span id="defaultanimatoroptions"></span>[`DefaultAnimatorOptions`](/reference/pixi/animator/DefaultAnimatorOptions) | Configuration for [`createDefaultAnimator`](/reference/pixi/animator/createDefaultAnimator). |
+| <span id="motioncontext"></span>[`MotionContext`](/reference/pixi/animator/MotionContext) | Services available to a handler while the default animator processes a transition. It calls handlers synchronously in delta order while `timeline` is paused, then plays that timeline after all deltas have been processed. Handlers can add tweens to it, but must not play, kill, or await it. This is the context passed to each registered [`Motion`](/reference/pixi/animator/Motion). |
 
-Animates one runtime's transitions. The runtime awaits `play` before
-finalize cleanup and hooks, and keeps game actions locked while `play` is
-pending. Undo, reset, and quit remain available during animation: starting a
-superseding undo or reset cancels the current animation, increments the
-runtime generation so the old pipeline skips remaining cleanup and hooks,
-and begins reconciling the new transition. Quit and unmount cancel active
-animation and suppress pending stages through generation and closing checks.
+## Types
 
-`play` receives one complete transition and must settle when its motion
-finishes or is cancelled. `cancel` must stop in-flight work and resolve the
-pending `play` promise; a promise that never settles locks game actions
-indefinitely. Errors thrown or rejected from `play` are caught and logged by
-the runtime (`rigidity: animator failed`) and cleanup still runs when the
-generation is current; do not use exceptions for normal cancellation.
+| Name | Summary |
+| --- | --- |
+| <span id="animatorfactory"></span>[`AnimatorFactory`](/reference/pixi/animator/AnimatorFactory) | Creates an animator factory for use by a mounted runtime. |
+| <span id="defaultanimatorfactory"></span>[`DefaultAnimatorFactory`](/reference/pixi/animator/DefaultAnimatorFactory) | Callable animator factory returned by [`createDefaultAnimator`](/reference/pixi/animator/createDefaultAnimator), with a registry for its delta handlers. Pass it to a runtime to create an animator for that mount. Calling `register` changes the factory's registry, so the replacement handler is used by both existing and subsequently created instances. |
+| <span id="motion"></span>[`Motion`](/reference/pixi/animator/Motion) | A handler for one delta on the default animator's shared timeline. Its context is [`MotionContext`](/reference/pixi/animator/MotionContext). |
 
-Use `createDefaultAnimator` for delta-driven GSAP animation with built-in
-movement, fades, binding tweening, and motion registration. Implement this
-interface through `AnimatorFactory` for custom scheduling, non-GSAP work, or
-different cancellation semantics. Importing `rigidity/pixi` registers GSAP's
-Pixi plugin, so `pixi: { ... }` tween properties work automatically.
+## Constants
 
-**See also** — AnimatorFactory
-
-**See also** — createDefaultAnimator
-
-```ts
-const instantAnimator: Animator<MyState, MyAction> = {
-  play: () => Promise.resolve(),
-};
-```
-
-```ts
-export interface Animator<S extends GameState, A> {
-  play(transition: Transition<S, A>): Promise<void>;
-  cancel?(): void;
-}
-```
-
-**Member details**
-
-- `play` — Animates `transition` and resolves when the motion finishes or is cancelled. An unresolved promise keeps game actions locked.
-- `cancel` — Stops in-flight work and resolves the pending `play` promise. Called before a superseding undo/reset, on quit/unmount, and on teardown. It must make the pending `play` promise settle; otherwise old async work stays parked.
-
-### AnimatorContext
-
-Runtime services passed to an animator factory. The factory runs once when
-the runtime builds its scene, so an animator instance belongs to one mounted
-runtime and is discarded on teardown. `projection` and `shared` are live for
-that runtime; `entity` returns live handles including visuals pending
-removal. `shared` is the same per-runtime scratch map available to visuals
-and layers, created fresh on each runtime mount; use a module-local `Symbol`
-to publish layer handles for board-wide effects.
-
-```ts
-export interface AnimatorContext<S extends GameState, A> {
-  readonly projection: Projection;
-  readonly shared: Map<unknown, unknown>;
-  entity(id: number): EntityHandle<S, A> | undefined;
-  texture(ref: TextureRef): Texture;
-}
-```
-
-**Member details**
-
-- `projection` — Current logical-to-screen projection; reads the runtime's live projection as it changes.
-- `shared` — Per-runtime scratch map shared with visuals and layers; reset on each runtime mount.
-- `entity` — Live entity handle keyed by entity id, including pending removals; `undefined` when no visual host exists.
-- `texture` — Resolves a `Texture` unchanged; for string refs, uses the `Assets` cache when present, otherwise `Texture.from(ref)`.
-
-### AnimatorTiming
-
-Timing values in seconds and GSAP ease used by the default animator's built-in motions.
-
-```ts
-export interface AnimatorTiming {
-  move: number;
-  spawn: number;
-  remove: number;
-  ease: string;
-}
-```
-
-**Member details**
-
-- `move` — Duration of host movement and bound-property tweens.
-- `spawn` — Duration of the host fade-in on `spawn`.
-- `remove` — Duration of the host fade-out on `despawn`.
-- `ease` — GSAP ease name used for movement, property tweens, and spawn fades; despawn always uses `"power1.in"`.
-
-### DefaultAnimatorOptions
-
-Options for {@link createDefaultAnimator}.
-
-```ts
-export interface DefaultAnimatorOptions<S extends GameState, A> {
-  timing?: Partial<AnimatorTiming>;
-  motions?: Record<string, Motion<S, A>>;
-}
-```
-
-**Member details**
-
-- `timing` — Partial overrides merged over `DEFAULT_ANIMATOR_TIMING`.
-- `motions` — Additional motions keyed by delta type; entries replace built-in motions for `transition`, `spawn`, or `despawn`.
-
-### MotionContext
-
-Per-transition services passed to each motion handler. A motion runs
-synchronously while the shared timeline is still paused, in delta order; it
-may add tweens to `timeline` but must not play, kill, or await it. The
-default animator plays the timeline after processing all deltas. For every
-delta with a numeric `id`, the automatic changed-binding pass runs after
-that delta's motion and tweens changed visual bindings that were not yet
-claimed in this transition. `entity(id)` returns live handles including
-hosts pending removal; snapshots from `beforeEntity`/`afterEntity` come from
-the transition's immutable before and after states.
-
-```ts
-export interface MotionContext<S extends GameState, A> {
-  readonly timeline: gsap.core.Timeline;
-  readonly transition: Transition<S, A>;
-  readonly projection: Projection;
-  readonly timing: AnimatorTiming;
-  texture(ref: TextureRef): Texture;
-  entity(id: number): EntityHandle<S, A> | undefined;
-  beforeEntity(id: number): Entity | undefined;
-  afterEntity(id: number): Entity | undefined;
-  tweenProperty(
-    id: number,
-    property: string,
-    binding: VisualPropertyBinding,
-    from: number,
-    to: number,
-  ): void;
-}
-```
-
-**Member details**
-
-- `timeline` — Shared paused GSAP timeline for this transition; the default animator plays it after processing all deltas.
-- `transition` — The complete transition being animated, including kind, snapshots, and all deltas.
-- `projection` — Projection used to position hosts in screen pixels.
-- `timing` — Resolved timing values for this animator.
-- `texture` — Resolves a `Texture` unchanged; for string refs, uses the `Assets` cache when present, otherwise `Texture.from(ref)`.
-- `entity` — Live entity handle, including entities pending removal.
-- `beforeEntity` — Entity snapshot from `transition.before`, or `undefined` when absent.
-- `afterEntity` — Entity snapshot from `transition.after`, or `undefined` when absent.
-- `tweenProperty` — Adds one binding tween from `from` to `to` at timeline position `"<"` using `timing.move` and `timing.ease`, applying `binding.map` to both endpoints. Writes the mapped start value before adding the tween and skips the tween when `${id}:${property}` was already claimed in this transition.
-
-## Type aliases
-
-### AnimatorFactory
-
-Creates an animator for one mounted runtime from its context. `play` and
-`cancel` run against that runtime's live projection, shared map, and entity
-handles. Defaults to `createDefaultAnimator()` when `Presentation.animator`
-is omitted. The factory should return a fresh animator per call; do not
-share mutable animation state between runtime mounts.
-
-**See also** — Animator
-
-```ts
-import type { AnimatorFactory } from "rigidity/pixi";
-
-const timedAnimator: AnimatorFactory<MyState, MyAction> = () => {
-  let cleanup: (() => void) | null = null;
-  return {
-    play() {
-      return new Promise<void>((resolve) => {
-        let timer: ReturnType<typeof setTimeout>;
-        const finish = () => {
-          clearTimeout(timer);
-          cleanup = null;
-          resolve();
-        };
-        timer = setTimeout(finish, 100);
-        cleanup = finish;
-      });
-    },
-    cancel() {
-      cleanup?.();
-    },
-  };
-};
-```
-
-```ts
-export type AnimatorFactory<S extends GameState, A> = (
-  ctx: AnimatorContext<S, A>,
-) => Animator<S, A>;
-```
-
-### DefaultAnimatorFactory
-
-Callable animator factory returned by `createDefaultAnimator`, with a motion
-registry. Invoke it with an `AnimatorContext` to instantiate the animator
-for one runtime mount; `register` mutates the registry shared by every
-instance created from the same factory.
-
-```ts
-export type DefaultAnimatorFactory<S extends GameState, A> = AnimatorFactory<S, A> & {
-  register(type: string, motion: Motion<S, A>): DefaultAnimatorFactory<S, A>;
-};
-```
-
-### Motion
-
-Handles every delta with a matching `type` on the default animator's timeline. Runs synchronously; add tweens to `ctx.timeline` and do not play, kill, or await it.
-
-```ts
-export type Motion<S extends GameState, A> = (delta: Delta, ctx: MotionContext<S, A>) => void;
-```
+| Name | Summary |
+| --- | --- |
+| <span id="default_animator_timing"></span>`DEFAULT_ANIMATOR_TIMING` | Default built-in motion timings used when `createDefaultAnimator` receives no override. |
 
 ## Functions
 
-### createDefaultAnimator
-
-Creates a callable, extensible animator factory. Each transition builds a
-fresh paused GSAP timeline, processes deltas in order by calling the
-registered motion and then the automatic binding pass for deltas with a
-numeric `id`, and resolves when the timeline finishes or `cancel` is called.
-Built-in motions handle `transition`, `spawn`, and `despawn`; entries in
-`options.motions` and calls to `register` replace motions by delta type. If
-the completed timeline has zero duration, it advances to the end before
-resolving so target values are applied.
-
-**See also** — Animator
-
-**See also** — MotionContext
-
-**See also** — AnimatorTiming
-
-```ts
-import { createDefaultAnimator, visualContent } from "rigidity/pixi";
-
-const animator = createDefaultAnimator<PushState, Direction>({
-  timing: { move: 0.12, spawn: 0.18, remove: 0.12, ease: "power1.out" },
-});
-
-animator.register("bump", (delta, ctx) => {
-  if (typeof delta.id !== "number") return;
-  const handle = ctx.entity(delta.id);
-  if (!handle) return;
-  const content = visualContent(handle.visual);
-  const scale = content.scale.x * 1.12;
-  ctx.timeline.to(
-    content,
-    { pixi: { scale }, duration: 0.08, yoyo: true, repeat: 1, ease: "power1.out" },
-    0,
-  );
-});
-```
-
-```ts
-function createDefaultAnimator<S extends GameState, A>(
-  options: DefaultAnimatorOptions<S, A> = {},
-): DefaultAnimatorFactory<S, A>;
-```
-
-### despawnMotion
-
-Built-in `despawn` motion. Tweens the runtime host alpha to 0 at timeline
-position `0` using `timing.remove` and `"power1.in"`; finalize destroys the
-host after the timeline resolves.
-
-```ts
-function despawnMotion<S extends GameState, A>(
-  delta: Delta,
-  ctx: MotionContext<S, A>,
-): void;
-```
-
-### spawnMotion
-
-Built-in `spawn` motion. Sets the runtime host alpha to 0 and tweens it to 1
-at timeline position `0` using `timing.spawn` and `timing.ease`.
-
-```ts
-function spawnMotion<S extends GameState, A>(delta: Delta, ctx: MotionContext<S, A>): void;
-```
-
-### transitionMotion
-
-Built-in `transition` motion. When `delta.to.pos` has numeric `x` and `y`,
-tweens `host.position` to the top-left of `cellRect(projection, x, y)`. Each
-other numeric key in `delta.to` with a matching `visual.tween` binding is
-tweened from the before entity property (or `0` when absent) to the target.
-All tweens use timeline position `"<"`.
-
-```ts
-function transitionMotion<S extends GameState, A>(
-  delta: Delta,
-  ctx: MotionContext<S, A>,
-): void;
-```
-
-## Variables
-
-### DEFAULT_ANIMATOR_TIMING
-
-Default timing values used by `createDefaultAnimator` when not overridden.
-
-```ts
-export const DEFAULT_ANIMATOR_TIMING: AnimatorTiming = {
-  move: 0.1,
-  spawn: 0.18,
-  remove: 0.12,
-  ease: "power1.out",
-};
-```
+| Name | Summary |
+| --- | --- |
+| <span id="createdefaultanimator"></span>[`createDefaultAnimator`](/reference/pixi/animator/createDefaultAnimator) | Creates a callable, extensible animator factory. Each transition builds a fresh paused GSAP timeline, processes deltas in order by calling the registered motion and then the automatic binding pass for deltas with a numeric `id`, and resolves when the timeline finishes or `cancel` is called. Make custom motions leave surviving visuals and hosts at the values the next transition expects. Built-in motions handle `transition`, `spawn`, and `despawn`; entries in `options.motions` and calls to `register` replace motions by delta type. If the completed timeline has zero duration, it advances to the end before resolving so target values are applied. |
+| <span id="despawnmotion"></span>[`despawnMotion`](/reference/pixi/animator/despawnMotion) | Built-in `despawn` motion. Tweens the runtime host alpha to 0 at timeline position `0` using `timing.remove` and `"power1.in"`; finalize destroys the host after the timeline resolves. |
+| <span id="spawnmotion"></span>[`spawnMotion`](/reference/pixi/animator/spawnMotion) | Built-in `spawn` motion. Sets the runtime host alpha to 0 and tweens it to 1 at timeline position `0` using `timing.spawn` and `timing.ease`. |
+| <span id="transitionmotion"></span>[`transitionMotion`](/reference/pixi/animator/transitionMotion) | Built-in handler for `transition` deltas. |

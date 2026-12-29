@@ -1,21 +1,21 @@
 # 3. Levels and text formats
 
-Levels have two representations: an editable text string and the initial game state that rules and sessions consume. A parser converts text directly into that initial state. Keeping the conversion in one place lets authors edit readable text while the core works only with plain state.
+Level text is input for a parser. The parser returns the initial game state that rules and sessions use. Keeping this conversion in one place lets people edit readable text while the game logic works with structured data.
 
 ## Two representations
 
-A level exists in two forms in Rigidity's model:
+A level can be represented as text or as game state:
 
-1. **Text**, for a human or an editor (the workbench). It is a string such as an ASCII board or a custom DSL.
-2. **State**, for the core. It is the `GameState` our `Rules` operate on, including the map, entities, and any game-specific fields.
+1. **Text** is a string edited by a person, such as an ASCII board.
+2. **State** is a `GameState` object used by rules, with a map, entities, and game-specific fields.
 
-A host may use intermediate data structures inside a parser or level builder — arrays of points, a JSON schema, a grid — but those are implementation details. The framework APIs only see the resulting state.
+The parser may use temporary data while converting the text. The game receives only the resulting state.
 
 ```text
 text ──format.parse──▶ initial game state S ──GameRuntime/play──▶ rules/runtime
 ```
 
-The parser itself lives in the host (or alongside the game code). The workbench receives it as a `LevelFormat<S>` value from the `rigidity/editor` entry:
+The parser itself lives in the host or alongside the game code. The workbench receives it as a `LevelFormat<S>` value from the `rigidity/editor` entry:
 
 ```ts
 interface LevelFormat<S extends GameState = GameState> {
@@ -24,9 +24,7 @@ interface LevelFormat<S extends GameState = GameState> {
 }
 ```
 
-- `parse(text)` builds the initial game state. It is called when the workbench runs a level and by a host loading level text.
-- `stringify(state)` is optional. It converts an initial state back to canonical text for editor tools and round-trip tests.
-- `LevelFormat<S>` is exported by `rigidity/editor`; type-only import from there does not bring CodeMirror into a gameplay bundle. A host that only parses levels outside the workbench can define its own equivalent function type or import this type.
+`parse(text)` builds the initial game state. The workbench calls it when a user runs a level; a host can call the same function when loading level text. `stringify(state)` is optional and converts an initial state back to canonical text for tools or round-trip tests. Import `LevelFormat<S>` as a type when using the workbench; that type-only import does not add CodeMirror to the gameplay bundle. A game without the workbench can use an ordinary parser function and does not need this interface.
 
 `Rules`, `Session`, `play`, and the Pixi runtime never see text or a `LevelFormat`. They only see `S`.
 
@@ -36,9 +34,18 @@ A parser has two jobs: convert the text structure and construct valid state.
 
 ### Converting the text
 
-For an ASCII grid:
+For an ASCII push-puzzle level, we can define a small state shape and parse each tile directly:
 
 ```ts
+import { Point } from "pixi.js";
+import { addEntity, type Entity, type GameState, type Grid } from "rigidity/core";
+
+interface PushState extends GameState {
+  map: Grid<boolean>;
+  entities: Entity[];
+  playerId: number;
+}
+
 export function parsePushLevel(text: string): PushState {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   while (lines.length > 0 && lines[0].trim() === "") lines.shift();
@@ -55,21 +62,20 @@ export function parsePushLevel(text: string): PushState {
     const row: boolean[] = [];
     for (let x = 0; x < line.length; x++) {
       const ch = line[x];
-      const onGoal = GOAL_TILES.has(ch);
-      if (ch === WALL) {
+      if (ch === "#") {
         row.push(false);
         continue;
       }
-      if (!KNOWN_TILES.has(ch)) {
+      if (!".@+$*G".includes(ch)) {
         throw new Error(`Line ${y + 1}, column ${x + 1}: unknown tile "${ch}"`);
       }
       row.push(true);
-      if (onGoal) goals.push(new Point(x, y));
-      if (PLAYER_TILES.has(ch)) {
+      if ("+*G".includes(ch)) goals.push(new Point(x, y));
+      if ("$*".includes(ch)) boxes.push(new Point(x, y));
+      if ("@+".includes(ch)) {
         if (player) throw new Error("Level must contain exactly one player");
         player = new Point(x, y);
       }
-      if (BOX_TILES.has(ch)) boxes.push(new Point(x, y));
     }
     map.push(row);
   }
@@ -77,38 +83,33 @@ export function parsePushLevel(text: string): PushState {
   if (!player) throw new Error("Level must contain exactly one player");
   if (boxes.length === 0) throw new Error("Level must contain at least one box");
   if (goals.length === 0) throw new Error("Level must contain at least one goal");
-  // ... build and return the initial PushState (next section)
+
+  const state: PushState = { map, entities: [], playerId: 0 };
+  for (const goal of goals) addEntity(state, { type: "goal", pos: goal.clone() });
+  for (const box of boxes) addEntity(state, { type: "box", pos: box.clone() });
+  const created = addEntity(state, { type: "player", pos: player.clone() });
+  state.playerId = created.id;
+  return state;
 }
 ```
 
-Good parser behavior:
+Good parser behavior follows from this shape:
 
 - **Normalize newlines.** Replace `\r\n` and `\r` with `\n` before splitting.
 - **Trim outer blank lines** but not meaningful interior ones.
 - **Validate every tile.** Throw with line and column numbers.
 - **Enforce semantic constraints early** (one player, required entities). Throwing from `parse` gives fast feedback in the editor before gameplay mounts.
-- **Support overlapping tiles** where the syntax allows it (`+` = player on a goal, `*` = box on a goal). Record both facts as entities in the state rather than losing one.
+- **Support overlapping tiles** where the syntax allows it (`+` is a player on a goal, `*` is a box on a goal). Record both facts as entities in the state rather than losing one.
 
-### Building the initial state
-
-At the end of parsing, construct the `S` value directly. Use `addEntity` for stable `id` values, clone points or create fresh ones, and initialize game fields:
-
-```ts
-const state: PushState = { map, entities: [], playerId: 0 };
-for (const goal of goals) addEntity(state, { type: "goal", pos: goal.clone() });
-for (const box of boxes) addEntity(state, { type: "box", pos: box.clone() });
-const created = addEntity(state, { type: "player", pos: player.clone() });
-state.playerId = created.id;
-return state;
-```
-
-The returned value is the initial state passed to `createSession(rules, state)` in headless code or as `initialState` to `GameRuntime`/`play(game, state, ...)`. The session clones it into the first history snapshot and clones each later draft, so the parser does not need to hand out session-owned snapshots. Build fresh arrays and points anyway; do not share mutable containers between states we create.
+The parser constructs the state at the end from fresh points. The session clones the returned state into the first history snapshot and clones each later draft, so the parser does not need to hand out session-owned snapshots. Build fresh arrays and points anyway; do not share mutable containers between states we create.
 
 If a game needs programmatic levels in tests or tools, skip text: construct the same state object directly and pass it to `createSession`. Text parsing is only needed when a human or workbench edits text.
 
 ### A note on `stringify`
 
 ```ts
+import { entitiesOfType, entityById } from "rigidity/core";
+
 export function stringifyPushLevel(state: PushState): string {
   const player = entityById(state, state.playerId);
   const boxes = entitiesOfType(state, "box");
@@ -120,7 +121,7 @@ export function stringifyPushLevel(state: PushState): string {
 
 `stringify` is the inverse of `parse`. It reads the state's map and entities, not any hidden parser intermediate. Write it from the same state the parser returns so round-trip tests exercise the real representation. Keep formatting deterministic (trailing newline, tile choice for overlaps) to avoid noisy diffs.
 
-If a format cannot be inverted cleanly, omit `stringify`; the workbench only calls `parse`.
+If a format cannot be inverted cleanly, omit `stringify`. The built-in workbench only calls `parse`, so editing and running levels still works.
 
 ## Errors and the workbench
 
@@ -128,7 +129,7 @@ Parse errors are ordinary exceptions. When `mountWorkbench.run()` runs:
 
 1. It calls `format.parse(text)`.
 2. It calls `play(game, parsedState, ...)`, which creates the session from `game.rules` and the initial state.
-3. If parsing or session creation or mounting fails, the error is displayed in the status bar with error styling and the editor stays available for correction.
+3. If parsing, session creation, or mounting fails, the error is displayed in the status bar with error styling and the editor stays available for correction.
 
 Use human-readable `Error` messages with line and column details where applicable. Do not use `alert`, custom error codes that callers must inspect, or UI-specific formatting in the parser. Validation that does not depend on text structure can live in the state builder before it returns; errors thrown there surface in the workbench status bar the same way.
 
@@ -136,7 +137,7 @@ Use human-readable `Error` messages with line and column details where applicabl
 
 A host can supply level text in several ways:
 
-- **Bundled static levels:** `import levelText from "./levels/01.sdb?raw"` bundles text into the main JS, avoiding per-level network requests.
+- **Bundled static levels:** `import levelText from "./levels/01.sdb?raw"` bundles text into the main JavaScript, avoiding per-level network requests.
 - **Lazy level chunks:** dynamic imports per level or chapter if initial bundle size matters more than request count.
 - **Runtime fetch:** a host API or relative file fetch followed by `format.parse(responseText)`.
 - **Workbench drafts:** `localStorage` storage via `storageKey`, with optional export or save logic in the host.
@@ -180,11 +181,11 @@ Also test overlaps (`+` and `*`), trimming of outer blank lines, CRLF input, eve
 
 For rule tests, bypass text entirely and construct the small initial states each test needs. This keeps rule tests independent of parser syntax and makes failures easier to read.
 
-## Common pitfalls
+## Things to watch for
 
 - **Leaving text or parser-only data in game state.** The state should contain only what rules need: map, entities, and game fields. Keep temporary parser structures local to `parse`.
 - **Losing overlapping tile information.** A cell that is both a goal and contains a box must add both entities.
 - **Mutating shared arrays or points across parses.** Build fresh `map` rows and `Point` clones per parsed state.
 - **Hard-coding block characters in rules.** The parser translates text to state; rules operate on entities and `map`, never ASCII.
 - **Unclear error messages.** `"Invalid level"` wastes time; `Line 4, column 7: unknown tile "X"` saves it.
-- **Calling `parse` with text that produces duplicate `id` values.** Use `addEntity` or `nextEntityId` so `id` values are unique and stable.
+- **Calling `parse` with text that produces duplicate `id` values.** Use `addEntity` and its returned entity so `id` values are unique and stable.

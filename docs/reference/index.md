@@ -2,24 +2,33 @@
 
 # API reference
 
-Generated from the source exports and their JSDoc comments. Each page covers one module and links every public declaration from its entry point.
+Browse the public API by package and module. Types with their own page explain the concepts they represent; smaller aliases and constants are listed with their module.
 
 ## Core
-- [Entities](/reference/core/entities) — `src/core/entities.ts`
-- [Helpers](/reference/core/helpers) — `src/core/helpers.ts`
-- [Rules and deltas](/reference/core/rules) — `src/core/rules.ts`
-- [Sessions and transitions](/reference/core/session) — `src/core/session.ts`
+
+| Module | API items |
+| --- | --- |
+| [Entities](/reference/core/entities) | 9 |
+| [Helpers](/reference/core/helpers) | 17 |
+| [Rules and deltas](/reference/core/rules) | 8 |
+| [Sessions and transitions](/reference/core/session) | 7 |
 
 ## Pixi runtime
-- [Animator](/reference/pixi/animator) — `src/pixi/animator.ts`
-- [Game definition](/reference/pixi/game) — `src/pixi/game.ts`
-- [Input bindings](/reference/pixi/input) — `src/pixi/input.ts`
-- [Layers](/reference/pixi/layers) — `src/pixi/layers.ts`
-- [play() and app handle](/reference/pixi/play) — `src/pixi/play.ts`
-- [Presentation](/reference/pixi/presentation) — `src/pixi/presentation.ts`
-- [Projection](/reference/pixi/projection) — `src/pixi/projection.ts`
-- [GameRuntime](/reference/pixi/runtime) — `src/pixi/runtime.ts`
-- [Entity visuals](/reference/pixi/visual) — `src/pixi/visual.ts`
+
+| Module | API items |
+| --- | --- |
+| [Animator](/reference/pixi/animator) | 13 |
+| [Game definition](/reference/pixi/game) | 1 |
+| [Input bindings](/reference/pixi/input) | 1 |
+| [Layers](/reference/pixi/layers) | 8 |
+| [play() and app handle](/reference/pixi/play) | 3 |
+| [Presentation](/reference/pixi/presentation) | 2 |
+| [Projection](/reference/pixi/projection) | 13 |
+| [GameRuntime](/reference/pixi/runtime) | 4 |
+| [Entity visuals](/reference/pixi/visual) | 11 |
 
 ## Editor
-- [Level workbench](/reference/editor/workbench) — `src/editor/workbench.ts`
+
+| Module | API items |
+| --- | --- |
+| [Level workbench](/reference/editor/workbench) | 4 |

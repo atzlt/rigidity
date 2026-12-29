@@ -2,31 +2,42 @@ import { Container, Sprite, Texture } from "pixi.js";
 import type { Entity, GameState, Transition } from "../core";
 import { cellRect, type Projection } from "./projection";
 
-/** A `Texture` instance, an asset alias in Pixi's `Assets` cache, or a URL understood by `Texture.from`. */
+/**
+ * A loaded Pixi texture or a string that resolves to one.
+ *
+ * String references use the Pixi `Assets` cache when an alias is present;
+ * otherwise `Texture.from` treats the string as a texture source such as a
+ * URL.
+ */
 export type TextureRef = Texture | string;
 
-/** A literal value or a function deriving it from the entity and state. */
+/**
+ * A literal configuration value or a callback derived from live game data.
+ *
+ * Sprite visual options use this type when their value can depend on the
+ * current entity and state. Rigidity evaluates the callback when it creates
+ * the sprite visual and when its {@link EntityVisual.update | `update(entity, state)`} method is called.
+ * Register a motion that calls `visual.update(afterEntity, afterState,
+ * transition)` to refresh a discrete appearance change such as a texture swap.
+ * Use a {@link VisualPropertyBinding} when a numeric property should animate automatically.
+ */
 export type ValueOr<S, T, E extends Entity = Entity> = T | ((entity: E, state: S) => T);
 
 /**
- * Maps a numeric entity property to a writable numeric property on a Pixi
- * display object for the default animator. Both before and after entity values
- * must be numbers for automatic tweening; `map` converts each endpoint to the
- * target property's value.
+ * Connects a numeric entity property to a numeric property on a Pixi object.
+ * The default animator uses the binding when a delta changes that entity
+ * property, or explicitly targets it in a `transition` delta. `map` converts
+ * the state value to the display value at both ends of the tween. Bindings
+ * affect the visual object, not the runtime-owned host used for positioning
+ * and spawn/despawn fades.
  *
- * The default animator's automatic pass runs for every delta naming an entity
- * with a numeric `id` and tweens each binding whose state property changed
- * numerically between `transition.before` and `transition.after`. A
- * `transition` delta's explicit numeric `to` key also tween through the
- * binding, using the before property (or `0` when absent) as the start; keys
- * without a matching binding are ignored. Within one transition each
- * `(id, property)` pair is claimed once, with explicit `transition.to` keys
- * claimed before the automatic pass, so later deltas do not duplicate a tween.
- * Initialize the bound visual property from the initial entity with the same
- * mapping in the visual factory; after that the animator owns the property
- * whenever it tweens. Bindings target numeric properties on the visual's own
- * display objects, while spawn/despawn host fades are separate.
+ * Each `(id, property)` pair is animated at most once per transition. Explicit
+ * targets in `transition.to` take precedence over automatically detected
+ * changes. Initialize the display property from the initial entity using the
+ * same mapping so it starts in sync with game state.
  *
+ * @see EntityVisual.tween
+ * @see MotionContext.tweenProperty
  * @example
  * const bindings: Record<string, VisualPropertyBinding> = {
  *   glow: { target: root, property: "alpha", map: (v) => 0.4 + 0.6 * v },
@@ -44,11 +55,9 @@ export interface VisualPropertyBinding {
 }
 
 /**
- * Live handle for one entity visual during a runtime, returned by
- * `runtime.entity(id)` and animator contexts. A handle remains valid through a
- * transition, including for removed entities pending cleanup, but is destroyed
- * during finalize after despawn animation; do not retain it across transitions
- * or runtime teardown.
+ * The runtime-owned host and visual for one entity. Get a handle from
+ * {@link GameRuntime.entity | `runtime.entity(id)`} or an animator context. A removed entity remains
+ * available through its despawn animation and is destroyed during cleanup.
  */
 export interface EntityHandle<S extends GameState, A> {
   /** Stable logical entity id. */
@@ -56,59 +65,58 @@ export interface EntityHandle<S extends GameState, A> {
   /** Runtime-owned host container positioned in stage pixels; animator motions move and fade this container. */
   readonly host: Container;
   /** The entity's visual implementation. */
-  readonly visual: EntityVisual<S, A>;
+  readonly visual: EntityVisual<S, A, Entity>;
 }
 
 /**
- * Live visual for one entity, mounted inside a runtime-owned host container.
- * The runtime owns host placement, stacking, visibility during removal, and
- * spawn/despawn host fades; the visual owns everything under `root`.
+ * The display objects and callbacks used to draw one entity. A factory returns
+ * an `EntityVisual`; the runtime puts its `root` container inside a host that
+ * controls cell position, stacking, and spawn/despawn fades. The visual owns
+ * the Pixi objects under `root`. Its {@link EntityVisual.layout | `layout`} method runs after creation and
+ * when the projection changes.
  *
- * Visuals are created once per mounted entity: on mount, when an entity is
- * added, or when an entity's `id` persists but its `type` changes. The runtime
- * mounts `root` inside its own host container, places that host at the
- * projected cell, and owns host stacking and spawn/despawn fades. The runtime
- * calls `layout(projection)` immediately after creation and again on viewport
- * or map-dimension changes, but never calls `update` automatically: movement,
- * fades, tints, and other changes during turns must come from deltas, declared
- * `tween` bindings, and registered motions. Finalize does not snap survivors
- * or reset visual properties, so a custom motion must end at the values the
- * next turn expects. The runtime destroys the host and its children, including
- * `root`, when the entity is removed or the runtime tears down.
+ * Return this object from an {@link EntityVisualFactory} function. The runtime calls
+ * the factory when the entity mounts or changes type. For a single sprite,
+ * use a `SpriteVisualSpec` when its texture, size, anchor, offset, tint, alpha,
+ * visibility, and ordering options are enough. The matching `EntityVisuals`
+ * key narrows the factory's entity parameter to that entity type.
  *
- * For a game with a fixed cast of entities, prefer keeping entities in state
- * and hiding or restyling them in the visual; deleting and re-adding creates a
- * new visual and discards bindings and transient state. Stable `id` values
- * preserve hosts and tween bindings across steps.
+ * Implement `update(entity, state, transition?)` when a custom visual must
+ * re-read state and apply a discrete appearance change, such as replacing a
+ * texture. A registered motion can call it with the after-entity and state.
+ * Use `tween` bindings for numeric properties that the default animator should
+ * interpolate. Keep an entity's `id` stable to preserve its visual between
+ * turns.
  *
  * @example
  * import { Container, Graphics } from "pixi.js";
- * import type { EntityVisualDefinition } from "rigidity/pixi";
+ * import type { Direction, Entity, GameState } from "rigidity/core";
+ * import type { EntityVisualFactory, EntityVisuals } from "rigidity/pixi";
  *
- * const switchVisual: EntityVisualDefinition<MyState, MyAction> = {
- *   create(ctx, entity) {
- *     const root = new Container();
- *     const base = new Graphics();
- *     const lamp = new Graphics();
- *     root.addChild(base, lamp);
- *     const glow = (entity as { glow: number }).glow;
- *     lamp.alpha = 0.2 + 0.8 * glow;
+ * interface SwitchEntity extends Entity { type: "switch"; glow: number; }
+ * interface MyState extends GameState { map: boolean[][]; entities: SwitchEntity[]; }
+ * type MyAction = Direction;
  *
- *     return {
- *       root,
- *       tween: {
- *         glow: { target: lamp, property: "alpha", map: (v) => 0.2 + 0.8 * v },
- *       },
- *       layout() {
- *         const { cellWidth: w, cellHeight: h } = ctx.projection;
- *         base.clear().roundRect(w * 0.18, h * 0.3, w * 0.64, h * 0.4, 8).fill(0x334155);
- *         lamp.clear().circle(w / 2, h * 0.42, w * 0.1).fill(0xffd76d);
- *       },
- *     };
- *   },
+ * const switchVisual: EntityVisualFactory<MyState, MyAction, SwitchEntity> = (ctx, entity) => {
+ *   const root = new Container();
+ *   const base = new Graphics();
+ *   const lamp = new Graphics();
+ *   root.addChild(base, lamp);
+ *   lamp.alpha = 0.2 + 0.8 * entity.glow;
+ *   return {
+ *     root,
+ *     tween: { glow: { target: lamp, property: "alpha", map: (v) => 0.2 + 0.8 * v } },
+ *     layout() {
+ *       const { cellWidth: w, cellHeight: h } = ctx.projection;
+ *       base.clear().roundRect(w * 0.18, h * 0.3, w * 0.64, h * 0.4, 8).fill(0x334155);
+ *       lamp.clear().circle(w / 2, h * 0.42, w * 0.1).fill(0xffd76d);
+ *     },
+ *   };
  * };
+ *
+ * const entityVisuals: EntityVisuals<MyState, MyAction> = { switch: switchVisual };
  */
-export interface EntityVisual<S extends GameState, A> {
+export interface EntityVisual<S extends GameState, A, E extends Entity = Entity> {
   /** Required Pixi subtree, mounted as a child of the runtime-owned host and destroyed with it. */
   readonly root: Container;
   /**
@@ -118,13 +126,13 @@ export interface EntityVisual<S extends GameState, A> {
    */
   readonly content?: Container;
   /**
-   * Optional manual appearance pass. The runtime never calls it automatically:
-   * mount and projection changes call `layout`, while deltas, `tween`
-   * bindings, and animator motions own transition-time changes. Call it
-   * explicitly from a custom motion or lifecycle callback when appearance must
-   * be replaced wholesale.
+   * Optional manual appearance refresh. Implement it when the visual must
+   * re-read entity or state data and apply a discrete change, such as replacing
+   * a texture or visibility state. A custom motion can call it with the
+   * after-entity, after-state, and transition. Use `tween` bindings for
+   * automatic interpolation of numeric properties.
    */
-  update?(entity: Entity, state: S, transition?: Transition<S, A>): void;
+  update?(entity: E, state: S, transition?: Transition<S, A>): void;
   /**
    * Called immediately after the visual mounts and again whenever the
    * projection changes (viewport resize or map-dimension change). Build or
@@ -137,7 +145,7 @@ export interface EntityVisual<S extends GameState, A> {
    * the current entity and state. Runtime ordering is projected row, then
    * `order`, then state order, then id; defaults to 0.
    */
-  order?(entity: Entity, state: S): number;
+  order?(entity: E, state: S): number;
   /**
    * Declarative numeric bindings keyed by entity state property name. The
    * default animator tweens a binding when a delta names the entity's id and
@@ -150,75 +158,91 @@ export interface EntityVisual<S extends GameState, A> {
 }
 
 /**
- * Factory that creates one entity's visual from the live visual context and its
- * initial entity snapshot. Runs once when the entity mounts or changes type;
- * allocate persistent objects here and draw pixel geometry in `layout`, which
- * the runtime calls immediately after creation and whenever the projection
- * changes.
+ * Use this function when a {@link SpriteVisualSpec} cannot describe the entity's
+ * display tree. It receives a {@link VisualContext} and the entity, then returns
+ * an {@link EntityVisual}. Assign it to the matching key in
+ * {@link Presentation.entityVisuals | `Presentation.entityVisuals`}, either
+ * inline or by name. Rigidity calls it when the entity mounts or changes type,
+ * not on each turn. Create persistent Pixi objects in the function and return
+ * them under `root`; put projection-dependent drawing in the returned visual's
+ * {@link EntityVisual.layout | `layout`} method. Rigidity calls it after creation and whenever the
+ * projection changes.
+ *
+ * `E` is the entity subtype selected by the corresponding
+ * {@link EntityVisuals | `EntityVisuals`} key.
+ * Keep `S["entities"]` as a discriminated union so TypeScript checks the
+ * factory against the selected type. Most code can assign an inline function
+ * and let TypeScript infer its parameters and return type; name this type when
+ * annotating or reusing a factory.
  */
-export type EntityVisualFactory<S extends GameState, A> = (
+export type EntityVisualFactory<S extends GameState, A, E extends Entity = Entity> = (
   ctx: VisualContext<S>,
-  entity: Entity,
-) => EntityVisual<S, A>;
+  entity: E,
+) => EntityVisual<S, A, E>;
 
 /**
- * Declarative sprite visual for one entity type. The runtime creates a
- * `Container` root with one `Sprite` child (exposed as `content`).
- * `texture`, `visible`, `alpha`, `tint`, `order`, `size`, `anchor`, and
- * `offset` may be literals or functions of `(entity, state)`; functions are
- * read when the visual is created and whenever its manual `update` method is
- * called, not automatically on transitions. Transition-time changes use
- * `tween` bindings or registered motions. The spec's functions are typed with
- * the base `Entity`; cast to the game's entity type when reading extra fields.
+ * Declarative definition for one sprite. Use it as the value for an entity key
+ * in `Presentation.entityVisuals` when you do not need to build a custom Pixi
+ * display tree. Rigidity creates a `Container` root with one `Sprite` child and
+ * exposes that sprite as `content`.
+ *
+ * `texture` is required. All other properties are optional and may be literals
+ * or {@link ValueOr | `(entity, state) => value`} callbacks. The entity callback parameter is
+ * narrowed to the subtype for the selected {@link EntityVisuals} key. Rigidity reads
+ * these values when the visual is created and when its {@link EntityVisual.update | `update`} method is
+ * called; it does not reevaluate them just because a turn changed state. A
+ * custom motion can call `update(afterEntity, afterState, transition)` for a
+ * discrete appearance change such as a texture swap. Use tween bindings or a
+ * registered motion for changes that should animate.
  *
  * @example
+ * import type { Entity, GameState } from "rigidity/core";
  * import type { SpriteVisualSpec } from "rigidity/pixi";
  *
- * const boxVisual: SpriteVisualSpec<MyState> = {
+ * interface BoxEntity extends Entity { type: "box"; locked: boolean; }
+ * interface MyState extends GameState { map: boolean[][]; entities: BoxEntity[]; }
+ * type MyAction = "left" | "right";
+ *
+ * const boxVisual: SpriteVisualSpec<MyState, BoxEntity> = {
  *   texture: "box",
  *   size: 0.9,
  *   anchor: [0.5, 0.5],
- *   tint: (entity) =>
- *     (entity as { locked?: boolean }).locked ? 0x888888 : 0xffffff,
+ *   tint: (entity) => (entity.locked ? 0x888888 : 0xffffff),
  *   order: 2,
  * };
  */
-export interface SpriteVisualSpec<S extends GameState> {
+export interface SpriteVisualSpec<S extends GameState, E extends Entity = Entity> {
   /** Texture instance, asset alias, or URL. Returning `undefined` hides the sprite. */
-  texture: ValueOr<S, TextureRef | undefined>;
+  texture: ValueOr<S, TextureRef | undefined, E>;
   /** Sprite width as a fraction of the projected cell width; height follows texture aspect. Defaults to 1. */
-  size?: ValueOr<S, number>;
+  size?: ValueOr<S, number, E>;
   /**
    * Sprite anchor in normalized texture space: `[0, 0]` is the texture's
    * top-left, `[0.5, 0.5]` its center, `[1, 1]` its bottom-right. The anchor
    * point is placed at `(anchor + offset) * projectedCellSize` inside the
    * host's cell. Defaults to `[0.5, 0.5]`.
    */
-  anchor?: ValueOr<S, readonly [number, number]>;
+  anchor?: ValueOr<S, readonly [number, number], E>;
   /** Offset in cell fractions added to `anchor` when positioning the sprite. Positive y moves down. Defaults to `[0, 0]`. */
-  offset?: ValueOr<S, readonly [number, number]>;
+  offset?: ValueOr<S, readonly [number, number], E>;
   /** Sprite opacity. Defaults to 1. */
-  alpha?: ValueOr<S, number>;
+  alpha?: ValueOr<S, number, E>;
   /** Sprite tint multiplied into the texture. Defaults to `0xffffff`. */
-  tint?: ValueOr<S, number>;
+  tint?: ValueOr<S, number, E>;
   /** Whether the sprite is drawn. Defaults to true. */
-  visible?: ValueOr<S, boolean>;
+  visible?: ValueOr<S, boolean, E>;
   /** Overlap tie-breaker within the owning entity layer. Defaults to 0. */
-  order?: ValueOr<S, number>;
+  order?: ValueOr<S, number, E>;
 }
 
 /**
- * Live runtime context passed to custom visual factories and layer factories.
- * Its `projection` and `state` getters always read the runtime's current
- * values; animators receive the same projection, shared map, and texture
- * resolver through `AnimatorContext` instead of state.
+ * Current game data and shared services for visual and layer factories.
+ * `projection` and `state` always read the runtime's current values.
  *
- * `shared` is created once per mounted runtime and shared by all visuals,
- * layers, and the animator. Use it with a module-local `Symbol` key to publish
- * handles such as a backdrop graphic without module-level state; entries do
- * not survive runtime teardown. Layers should delete entries they own in
- * `destroy`. Never store game state in `shared`; game state belongs in the
- * session.
+ * `shared` is a per-runtime scratch map available to visuals, layers, and the
+ * animator. Components can put shared objects in it under a unique `Symbol`
+ * key; the entries are discarded when the runtime closes. Delete entries your
+ * component owns in `destroy`. Game state belongs in the session, not here.
  */
 export interface VisualContext<S extends GameState> {
   /** Current logical-to-screen projection. */
@@ -231,49 +255,80 @@ export interface VisualContext<S extends GameState> {
   texture(ref: TextureRef): Texture;
 }
 
-/** Object-form custom visual factory; equivalent to `EntityVisualFactory`, with `create` called once per mounted entity. */
-export interface EntityVisualCreator<S extends GameState, A> {
-  create(ctx: VisualContext<S>, entity: Entity): EntityVisual<S, A>;
-}
+type StateEntity<S extends GameState> = S["entities"][number];
 
-/** A visual definition is a custom factory (function or `{ create }` object) or a declarative sprite spec. */
-export type EntityVisualDefinition<S extends GameState, A> =
-  EntityVisualFactory<S, A> | EntityVisualCreator<S, A> | SpriteVisualSpec<S>;
+type EntityForType<
+  S extends GameState,
+  K extends StateEntity<S>["type"],
+> = string extends StateEntity<S>["type"] ? Entity : Extract<StateEntity<S>, { type: K }>;
 
-/** Returns `visual.content ?? visual.root`, the node presentation animations should scale or transform. */
-export function visualContent<S extends GameState, A>(visual: EntityVisual<S, A>): Container {
+/**
+ * The visual definitions for a game, keyed by entity `type`. Each key narrows
+ * the matching factory's entity parameter and each sprite spec callback to
+ * that entity subtype. Supply this type as {@link Presentation.entityVisuals},
+ * or let a {@link Presentation} annotation infer it.
+ *
+ * For this mapping to narrow callbacks, declare `S["entities"]` as a union of
+ * entity interfaces with literal `type` fields. If the field is only typed as
+ * `Entity[]`, TypeScript has no subtype information to recover.
+ *
+ * @see Presentation.entityVisuals
+ * @see EntityVisualDefinition
+ */
+export type EntityVisuals<S extends GameState, A> = {
+  [K in StateEntity<S>["type"]]?: EntityVisualDefinition<S, A, EntityForType<S, K>>;
+};
+
+/**
+ * The value accepted under one entity key in {@link EntityVisuals}: either a
+ * {@link SpriteVisualSpec} for a single sprite or an
+ * {@link EntityVisualFactory} function for a custom Pixi display tree. `E` is
+ * the entity subtype selected by that key; applications normally use this type
+ * through `EntityVisuals` rather than writing it directly.
+ *
+ * @see EntityVisuals
+ * @see SpriteVisualSpec
+ * @see EntityVisualFactory
+ */
+export type EntityVisualDefinition<S extends GameState, A, E extends Entity = Entity> =
+  EntityVisualFactory<S, A, E> | SpriteVisualSpec<S, E>;
+
+/**
+ * Selects the display object intended for presentation-level transforms.
+ *
+ * Returns `visual.content` when supplied, otherwise `visual.root`. The runtime
+ * itself still positions and fades the separate entity host.
+ *
+ * @see EntityVisual
+ * @see Animator
+ */
+export function visualContent<S extends GameState, A, E extends Entity>(
+  visual: EntityVisual<S, A, E>,
+): Container {
   return visual.content ?? visual.root;
 }
 
-function resolveValue<S extends GameState, T>(
-  value: ValueOr<S, T> | undefined,
-  entity: Entity,
+function resolveValue<S extends GameState, T, E extends Entity>(
+  value: ValueOr<S, T, E> | undefined,
+  entity: E,
   state: S,
   fallback: T,
 ): T {
   if (value === undefined) return fallback;
-  return typeof value === "function"
-    ? (value as (entity: Entity, state: S) => T)(entity, state)
-    : value;
+  return typeof value === "function" ? (value as (entity: E, state: S) => T)(entity, state) : value;
 }
 
-function isCreator<S extends GameState, A>(
-  definition: EntityVisualDefinition<S, A>,
-): definition is EntityVisualCreator<S, A> {
-  return typeof (definition as { create?: unknown }).create === "function";
-}
-
-function isFactory<S extends GameState, A>(
-  definition: EntityVisualDefinition<S, A>,
-): definition is EntityVisualFactory<S, A> {
+function isFactory<S extends GameState, A, E extends Entity>(
+  definition: EntityVisualDefinition<S, A, E>,
+): definition is EntityVisualFactory<S, A, E> {
   return typeof definition === "function";
 }
 
-function createSpriteVisual<S extends GameState, A>(
-  spec: SpriteVisualSpec<S>,
+function createSpriteVisual<S extends GameState, A, E extends Entity>(
+  spec: SpriteVisualSpec<S, E>,
   ctx: VisualContext<S>,
-  initialEntity: Entity,
-): EntityVisual<S, A> {
+  initialEntity: E,
+): EntityVisual<S, A, E> {
   const root = new Container();
   const sprite = new Sprite();
   root.addChild(sprite);
@@ -331,13 +386,9 @@ function createSpriteVisual<S extends GameState, A>(
   };
 }
 
-/**
- * Creates the visual for one entity. A missing definition produces an empty
- * `Container` visual that draws nothing; the framework never draws placeholder
- * graphics.
- */
+/** @internal Runtime factory dispatcher. */
 export function createEntityVisual<S extends GameState, A>(
-  definition: EntityVisualDefinition<S, A> | undefined,
+  definition: EntityVisualDefinition<S, A, Entity> | undefined,
   ctx: VisualContext<S>,
   entity: Entity,
 ): EntityVisual<S, A> {
@@ -348,6 +399,5 @@ export function createEntityVisual<S extends GameState, A>(
     };
   }
   if (isFactory(definition)) return definition(ctx, entity);
-  if (isCreator(definition)) return definition.create(ctx, entity);
   return createSpriteVisual(definition, ctx, entity);
 }

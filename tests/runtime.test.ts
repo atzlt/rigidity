@@ -509,37 +509,33 @@ describe("GameRuntime", () => {
     const presentation = defaultPresentation({
       animator: animator.factory,
       entityVisuals: {
-        player: {
-          create() {
-            const root = new Container();
-            root.label = "player";
-            return {
-              root,
-              update() {
-                log.push("player:update-called");
-              },
-              destroy() {
-                log.push("player:destroy");
-              },
-              order: () => 7,
-            };
-          },
+        player: () => {
+          const root = new Container();
+          root.label = "player";
+          return {
+            root,
+            update() {
+              log.push("player:update-called");
+            },
+            destroy() {
+              log.push("player:destroy");
+            },
+            order: () => 7,
+          };
         },
-        token: {
-          create() {
-            const root = new Container();
-            root.label = "token";
-            return {
-              root,
-              update() {
-                log.push("token:update-called");
-              },
-              destroy() {
-                log.push("token:destroy");
-              },
-              order: () => 2,
-            };
-          },
+        token: () => {
+          const root = new Container();
+          root.label = "token";
+          return {
+            root,
+            update() {
+              log.push("token:update-called");
+            },
+            destroy() {
+              log.push("token:destroy");
+            },
+            order: () => 2,
+          };
         },
       },
     });
@@ -610,20 +606,18 @@ describe("GameRuntime", () => {
         timing: { move: 0.01, spawn: 0.01, remove: 0.01, ease: "none" },
       }),
       entityVisuals: {
-        player: {
-          create(_ctx) {
-            const root = new Container();
-            root.alpha = 0.4;
-            visual = {
-              root,
-              content: root,
-              tween: { charge: { target: root, property: "alpha", map: (v) => 0.4 + v * 0.1 } },
-              update(entity) {
-                root.alpha = 0.4 + (entity as TestEntity).charge * 0.1;
-              },
-            };
-            return visual;
-          },
+        player: (_ctx) => {
+          const root = new Container();
+          root.alpha = 0.4;
+          visual = {
+            root,
+            content: root,
+            tween: { charge: { target: root, property: "alpha", map: (v) => 0.4 + v * 0.1 } },
+            update(entity) {
+              root.alpha = 0.4 + (entity as TestEntity).charge * 0.1;
+            },
+          };
+          return visual;
         },
         token: {
           texture: Texture.WHITE,
@@ -767,11 +761,9 @@ describe("GameRuntime", () => {
     const seen: Map<unknown, unknown>[] = [];
     const presentation = defaultPresentation({
       entityVisuals: {
-        player: {
-          create(ctx) {
-            seen.push(ctx.shared);
-            return { root: new Container(), update() {} };
-          },
+        player: (ctx) => {
+          seen.push(ctx.shared);
+          return { root: new Container(), update() {} };
         },
       },
       layers: [
@@ -805,22 +797,20 @@ describe("GameRuntime", () => {
     const presentation = defaultPresentation({
       projection: reflectProjection(translateProjection(base, { x: 5, y: 0 }), "x"),
       entityVisuals: {
-        player: {
-          create() {
-            const root = new Container();
-            return {
-              root,
-              update() {
-                root.position.set(0, 0);
-                observed.push(0);
-              },
-              layout(projection) {
-                const rect = cellRect(projection, 1, 1);
-                observed.push(rect.x);
-                root.scale.set(rect.width / 10);
-              },
-            };
-          },
+        player: () => {
+          const root = new Container();
+          return {
+            root,
+            update() {
+              root.position.set(0, 0);
+              observed.push(0);
+            },
+            layout(projection) {
+              const rect = cellRect(projection, 1, 1);
+              observed.push(rect.x);
+              root.scale.set(rect.width / 10);
+            },
+          };
         },
       },
       layers: [entityLayer<TestState>()],

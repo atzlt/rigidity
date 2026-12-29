@@ -27,11 +27,13 @@ export interface LevelState extends GameState {
 }
 ```
 
+The imports for this file are `Direction`, `Entity`, and `GameState` from `rigidity/core`.
+
 Compared with the push puzzle, the state has one extra field: `colors`. Each walkable cell stores a color number as well as its walkable flag in `map`. The state describes only the active room, while the host controller tracks which level is mounted. A portal entity carries `toLevel`, so stepping on it tells the host which room to mount next.
 
 ## Two room templates
 
-The two room patterns are parsed once when the module loads. Parsing uses the same character-by-character approach as the first tutorial, with one addition: each tile records a color from `TILE_COLORS`. Entity ids start from 1 in every room because each room runs in its own runtime, where ids only need to be unique within that level.
+The two room patterns are parsed once when the module loads. Parsing uses the same character-by-character approach as the first tutorial, with one addition: each tile records a color from `TILE_COLORS`. Each room assigns its entities unique, non-zero ids. Since each room runs in its own runtime, ids only need to be unique within that room.
 
 When the parser sees `P`, it creates a portal whose target follows the pattern order:
 

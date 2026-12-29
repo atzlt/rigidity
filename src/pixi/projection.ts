@@ -1,27 +1,18 @@
-/** Axis-aligned rectangle in stage-local pixels. */
-export interface Rect {
-  /** Horizontal coordinate of the left edge. */
-  x: number;
-  /** Vertical coordinate of the top edge. */
-  y: number;
-  /** Width in pixels. */
-  width: number;
-  /** Height in pixels. */
-  height: number;
-}
+import type { PointData, RectangleLike } from "pixi.js";
 
-/** Two-dimensional pixel offset or point. */
-export interface Offset {
-  /** Horizontal pixel coordinate. */
-  x: number;
-  /** Vertical pixel coordinate. */
-  y: number;
-}
-
-/** Layout information supplied when a projection is evaluated. */
+/**
+ * Current viewport and logical grid extent passed to a `ProjectionFactory`.
+ *
+ * `columns` is the widest map row and `rows` is the map's row count. They can
+ * be zero for an empty map; a factory should decide how that layout maps to
+ * pixels.
+ *
+ * @see ProjectionFactory
+ * @see Projection
+ */
 export interface ProjectionLayout {
-  /** Board area in stage-local pixels. */
-  viewport: Rect;
+  /** Board area in stage-local pixels; uses Pixi's `RectangleLike` type. */
+  viewport: RectangleLike;
   /** Number of grid columns. */
   columns: number;
   /** Number of grid rows. */
@@ -29,24 +20,28 @@ export interface ProjectionLayout {
 }
 
 /**
- * Logical-to-screen projection data. Cell boundary `(x, y)` maps to
- * `origin + (x, y) * (scaleX, scaleY)`; cell rectangles span between adjacent
- * boundaries with absolute width and height. Negative scales mirror an axis.
+ * Converts grid coordinates to stage-pixel coordinates. `origin` is the pixel
+ * position of grid boundary `(0, 0)`, and each cell advances by `scaleX` and
+ * `scaleY` pixels along its axes. A negative scale reverses that axis, so
+ * increasing grid coordinates move in the opposite pixel direction.
  *
- * A projection maps logical cell boundaries to stage pixels; it does not
- * transform a board container and does not mirror artwork automatically.
- * Visuals and layers read pixel geometry through `cellRect(projection, x, y)`
- * and sizes through `cellWidth`/`cellHeight`, so negative scales are handled
- * consistently: cell rectangles still report their minimum corner with
- * absolute width and height.
+ * The projection changes coordinates, not Pixi objects: it does not transform
+ * a board container or mirror artwork. For the same reason, `cellRect`
+ * normalizes mirrored cell bounds and always returns a top-left corner with
+ * positive width and height.
  *
- * Create projections with `createProjection` for direct data or a
- * `ProjectionFactory` such as `fitProjection` or `fixedProjection` for layouts
- * that respond to viewport and grid size. `translateProjection`,
- * `scaleProjection`, and `reflectProjection` wrap another factory to adjust
- * origin and scales. The runtime evaluates the factory using the current
- * viewport and map dimensions at mount, on `setViewport`, and when a
- * transition changes map dimensions.
+ * Create one directly with `createProjection`, or use a `ProjectionFactory`
+ * such as `fitProjection` or `fixedProjection` to calculate it from the board
+ * viewport and map size. The runtime recalculates factory projections when the
+ * viewport or map dimensions change.
+ *
+ * @see ProjectionFactory
+ * @see Projection
+ *
+ * @see ProjectionFactory
+ * @see ProjectionLayout
+ * @see cellRect
+ * @see cellCenter
  *
  * @see createProjection
  * @see fitProjection
@@ -76,7 +71,7 @@ export interface ProjectionLayout {
  */
 export interface Projection {
   /** Stage-pixel coordinate of cell boundary `(0, 0)`. */
-  readonly origin: Offset;
+  readonly origin: PointData;
   /** Cell advance in pixels along x; negative values mirror horizontally. */
   readonly scaleX: number;
   /** Cell advance in pixels along y; negative values mirror vertically. */
@@ -88,11 +83,14 @@ export interface Projection {
 }
 
 /**
- * Creates projection data from `origin`, `scaleX`, and `scaleY`. `origin` is
- * copied so mutating the argument cannot affect the projection;
- * `cellWidth`/`cellHeight` are derived getters returning the absolute scales.
+ * Creates a projection from an origin and per-axis cell scale.
+ *
+ * The origin is copied, so later changes to the input object do not alter the
+ * projection. `cellWidth` and `cellHeight` are getters derived from the
+ * absolute scale values; negative scales therefore mirror coordinates while
+ * preserving positive cell dimensions.
  */
-export function createProjection(origin: Offset, scaleX: number, scaleY: number): Projection {
+export function createProjection(origin: PointData, scaleX: number, scaleY: number): Projection {
   const originCopy = { x: origin.x, y: origin.y };
   const projection = { origin: originCopy, scaleX, scaleY } as Projection;
   Object.defineProperties(projection, {
@@ -103,14 +101,51 @@ export function createProjection(origin: Offset, scaleX: number, scaleY: number)
 }
 
 /**
- * Builds a projection for a viewport and grid extent. Called at mount, on
- * `setViewport`, and when map dimensions change, so it should be a pure
- * calculation from `layout` and should not retain the projection or mutate
- * runtime state.
+ * Calculates how grid cells map into stage pixels for a particular layout.
+ * Assign a factory to `Presentation.projection`; the runtime calls it for you
+ * when the scene mounts, the viewport changes, or the map dimensions change.
+ * You normally do not need to implement one: use `fitProjection()` to fit and
+ * center the board, or `fixedProjection()` to choose a fixed cell size. Write a
+ * custom factory only when those sizing and placement rules do not fit your
+ * layout.
+ *
+ * A factory receives the current viewport and grid dimensions, then returns a
+ * `Projection`. Keep the calculation based on that input so resizing and map
+ * changes produce an up-to-date result.
+ *
+ * @see Presentation.projection
+ * @see ProjectionLayout
+ * @see Projection
+ *
+ * @example
+ * import type { Direction, GameState } from "rigidity/core";
+ * import { createProjection, type Presentation, type ProjectionFactory } from "rigidity/pixi";
+ *
+ * interface MyState extends GameState { map: boolean[][]; entities: []; }
+ * type MyAction = Direction;
+ *
+ * // Use fixed 32px cells with 24px padding from the viewport's top-left.
+ * const paddedBoard: ProjectionFactory = ({ viewport }) => {
+ *   return createProjection({ x: viewport.x + 24, y: viewport.y + 24 }, 32, 32);
+ * };
+ *
+ * const presentation: Presentation<MyState, MyAction> = {
+ *   projection: paddedBoard, // GameRuntime evaluates this during layout.
+ * };
+ *
  */
 export type ProjectionFactory = (layout: ProjectionLayout) => Projection;
 
-/** Options for {@link fitProjection}. */
+/**
+ * Optional bounds for the projection returned by {@link fitProjection}.
+ *
+ * Padding reduces the usable viewport before cell size is calculated. A
+ * maximum cell size can keep small maps from growing beyond a chosen pixel
+ * size.
+ *
+ * @see fitProjection
+ * @see ProjectionFactory
+ */
 export interface FitProjectionOptions {
   /** Empty pixel margin around the fitted board. Defaults to 0. */
   padding?: number;
@@ -118,7 +153,15 @@ export interface FitProjectionOptions {
   maxCellSize?: number;
 }
 
-/** Options for {@link fixedProjection}. */
+/**
+ * Position and scale settings for {@link fixedProjection}.
+ *
+ * `cellSize` is required and must be positive and finite. Omitted `x` and `y`
+ * coordinates are centered independently within each supplied viewport.
+ *
+ * @see fixedProjection
+ * @see ProjectionFactory
+ */
 export interface FixedProjectionOptions {
   /** Pixel size of one cell. Must be a positive finite number. */
   cellSize: number;
@@ -133,7 +176,7 @@ export interface FixedProjectionOptions {
  * x boundaries and y boundaries as its top-left and absolute scale values as
  * its width and height. Works with negative scales.
  */
-export function cellRect(projection: Projection, x: number, y: number): Rect {
+export function cellRect(projection: Projection, x: number, y: number): RectangleLike {
   const x0 = projection.origin.x + x * projection.scaleX;
   const y0 = projection.origin.y + y * projection.scaleY;
   const x1 = x0 + projection.scaleX;
@@ -146,8 +189,13 @@ export function cellRect(projection: Projection, x: number, y: number): Rect {
   };
 }
 
-/** Returns the pixel center of cell `(x, y)`: `origin + (x + 0.5, y + 0.5) * scale`. */
-export function cellCenter(projection: Projection, x: number, y: number): Offset {
+/**
+ * Returns the pixel center of cell `(x, y)` as a fresh offset.
+ *
+ * The center is `origin + (x + 0.5, y + 0.5) * scale`; unlike `cellRect`, the
+ * returned coordinate preserves the sign of mirrored axes.
+ */
+export function cellCenter(projection: Projection, x: number, y: number): PointData {
   return {
     x: projection.origin.x + (x + 0.5) * projection.scaleX,
     y: projection.origin.y + (y + 0.5) * projection.scaleY,
@@ -169,10 +217,13 @@ function fittedCell(layout: ProjectionLayout, padding: number, maxCellSize?: num
 }
 
 /**
- * Default projection. Uses one uniform cell size—the smaller of the available
- * width per column and height per row after applying `padding`—capped by
- * `maxCellSize` when supplied, and centers the grid inside the viewport. A
- * zero-column or zero-row grid yields a zero cell size.
+ * Fits a uniform grid projection inside each supplied viewport.
+ *
+ * Subtracts `padding` from each side of the viewport, then chooses the smaller
+ * of the available width per column and height per row. This single cell size
+ * keeps the whole grid inside the viewport; `maxCellSize`, when supplied,
+ * limits how large cells can grow. The grid is centered after its size is
+ * calculated. A zero-column or zero-row grid produces zero-sized cells.
  *
  * @example
  * const projection = fitProjection({ padding: 12, maxCellSize: 64 })({
@@ -197,8 +248,10 @@ export function fitProjection(options: FitProjectionOptions = {}): ProjectionFac
 }
 
 /**
- * Projection with a fixed pixel cell size. The grid is centered in the
- * viewport unless `x` or `y` supplies the absolute stage-pixel coordinate of
+ * Creates a projection with a fixed cell size in pixels.
+ *
+ * The grid is centered in the viewport unless `x` or `y` supplies the
+ * absolute stage-pixel coordinate of
  * cell boundary `(0, 0)`. Throws `RangeError` when `cellSize` is not a positive
  * finite number.
  *
@@ -225,7 +278,11 @@ export function fixedProjection(options: FixedProjectionOptions): ProjectionFact
 }
 
 /**
- * Returns a factory that adds `offset` to the base projection's origin.
+ * Wraps a projection factory with a stage-pixel translation.
+ *
+ * The offset is added to the origin produced by `factory`; cell scales are
+ * unchanged. Because the returned value is still a factory, it responds to
+ * later viewport and map-size changes just like the wrapped factory.
  *
  * @example
  * const projection = translateProjection(fixedProjection({ cellSize: 48 }), {
@@ -233,7 +290,10 @@ export function fixedProjection(options: FixedProjectionOptions): ProjectionFact
  *   y: 8,
  * });
  */
-export function translateProjection(factory: ProjectionFactory, offset: Offset): ProjectionFactory {
+export function translateProjection(
+  factory: ProjectionFactory,
+  offset: PointData,
+): ProjectionFactory {
   return (layout) => {
     const base = factory(layout);
     return createProjection(
@@ -245,9 +305,12 @@ export function translateProjection(factory: ProjectionFactory, offset: Offset):
 }
 
 /**
- * Returns a factory that multiplies the base projection's `scaleX` and
- * `scaleY` by `factor` and scales its origin about a pixel pivot (default: the
- * center of the layout viewport). Throws `RangeError` unless `factor` is
+ * Wraps a projection factory with uniform zoom about a pixel pivot.
+ *
+ * The wrapper multiplies the base projection's `scaleX` and `scaleY` by
+ * `factor`. It also moves the origin away from or toward a pixel pivot by the
+ * same factor, so that point stays fixed during zoom. By default, the pivot is
+ * the center of the layout viewport. Throws `RangeError` unless `factor` is
  * positive and finite.
  *
  * @example
@@ -259,7 +322,7 @@ export function translateProjection(factory: ProjectionFactory, offset: Offset):
 export function scaleProjection(
   factory: ProjectionFactory,
   factor: number,
-  pivot?: Offset,
+  pivot?: PointData,
 ): ProjectionFactory {
   if (!Number.isFinite(factor) || factor <= 0) {
     throw new RangeError("scaleProjection requires a positive finite factor");
@@ -280,8 +343,9 @@ export function scaleProjection(
 }
 
 /**
- * Returns a factory that mirrors the base projection along `axis`. `"x"`
- * negates `scaleX` and reflects the origin across the vertical pixel line
+ * Wraps a projection factory with a reflection across one pixel axis.
+ *
+ * `"x"` negates `scaleX` and reflects the origin across the vertical pixel line
  * `x = pivot`; `"y"` negates `scaleY` and reflects across the horizontal line
  * `y = pivot`. The default pivot is the center of the layout viewport along
  * that axis.

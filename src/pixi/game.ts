@@ -2,40 +2,39 @@ import type { GameState, Rules } from "../core";
 import type { Presentation } from "./presentation";
 
 /**
- * Complete game definition, passed to `GameRuntime`, `play`, `mountWorkbench`,
- * and `defineGame`. Build it as a plain `{ rules, presentation }` object or
- * with `defineGame` when generic inference is useful; it owns no runtime
- * resources, and one definition can be mounted by several runtimes or reused
- * across levels.
+ * The rules and presentation needed to run a game. `rules` defines state
+ * changes; `presentation` defines how the runtime displays them. This object
+ * owns no mounted resources, so the same definition can be used for multiple
+ * levels or runtimes.
  *
- * `rules` is the headless logic consumed by sessions; `presentation` supplies
- * all visuals, animation, input bindings, and presentation lifecycle.
+ * Pass a plain `{ rules, presentation }` object to {@link GameRuntime},
+ * {@link play}, or `mountWorkbench`. TypeScript checks the rules and presentation against the
+ * same state and action types.
  *
- * @see defineGame
+ * @see Presentation
+ * @see Rules
  * @example
- * const game = defineGame<MyState, MyAction>({
+ * import type { Direction, GameState, Rules } from "rigidity/core";
+ * import type { Game, Presentation } from "rigidity/pixi";
+ *
+ * interface MyState extends GameState { entities: []; }
+ * declare const myRules: Rules<MyState, Direction>;
+ * declare const myPresentation: Presentation<MyState, Direction>;
+ *
+ * const game: Game<MyState, Direction> = {
  *   rules: myRules,
  *   presentation: myPresentation,
- * });
- * const handle = await play(game, initialState, {
- *   container: document.getElementById("app")!,
- * });
+ * };
  */
 export interface Game<S extends GameState, A> {
-  /** Headless rules evaluated by sessions. */
+  /**
+   * Headless rules evaluated by sessions.
+   * @see Rules
+   */
   readonly rules: Rules<S, A>;
-  /** Visual, input, animation, and lifecycle configuration. */
+  /**
+   * Visual, input, animation, and lifecycle configuration.
+   * @see Presentation
+   */
   readonly presentation: Presentation<S, A>;
-}
-
-/**
- * Creates a typed `Game<S, A>` from a `{ rules, presentation }` object. Returns
- * the object unchanged while inferring both generic parameters from `rules`
- * and `presentation`; the result is passed to `GameRuntime`, `play`, or
- * `mountWorkbench`.
- *
- * @see Game
- */
-export function defineGame<S extends GameState, A>(game: Game<S, A>): Game<S, A> {
-  return game;
 }

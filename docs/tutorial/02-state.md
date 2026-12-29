@@ -11,9 +11,19 @@ export interface BoxEntity extends Entity {
   glow: number;
 }
 
+export interface PlayerEntity extends Entity {
+  type: "player";
+}
+
+export interface GoalEntity extends Entity {
+  type: "goal";
+}
+
+export type PushEntity = BoxEntity | PlayerEntity | GoalEntity;
+
 export interface PushState extends GameState {
   map: Grid<boolean>;
-  entities: Entity[];
+  entities: PushEntity[];
   playerId: number;
 }
 
@@ -32,9 +42,9 @@ We use `PushState` to describe the puzzle at one moment:
 
 A position such as `new Point(2, 1)` means column 2, row 1 on the board. Keeping coordinates in board cells lets us draw the same level at any size or position later.
 
-Every entity has a `type` such as `"box"`, a `pos`, and an `id`. Rigidity assigns a _unique, non-zero_ `id` when we add an entity. A rule might report that the box with `id = 4` moved, and the drawing needs to know which box that means. Even when Rigidity makes copies of entities during a turn, the `id` stays the same, so rules and visuals always refer to the same piece.
+Every entity has a `type` such as `"box"`, a `pos`, and an `id`. Each `id` must be unique and non-zero in the state. `addEntity` returns the created entity; use its returned `id` when another part of the state needs to refer to that entity. Do not rely on a particular numbering sequence. Even when Rigidity makes copies of entities during a turn, the `id` stays the same, so rules and visuals always refer to the same piece.
 
-Our map uses simple symbols:
+The entity list is a discriminated union: each subtype has a literal `type`, so TypeScript can narrow an entity selected by its type. Our map uses simple symbols:
 
 - `#` wall, `.` floor
 - `@` player, `+` player on a goal
@@ -59,7 +69,7 @@ function addTile(state: PushState, ch: string, x: number, y: number): void {
 }
 ```
 
-`addEntity` appends one piece and gives it a fresh `id`. `addTile` decides which pieces a single character represents; boxes also get a numeric `glow` (`1` on a goal, `0` otherwise) that we will animate their tint from later. This keeps the helper focused: it does not care about rows or text—it only knows what one tile means.
+`addEntity` appends one piece and gives it a fresh, non-zero `id`. `addTile` decides which pieces a single character represents; boxes also get a numeric `glow` (`1` on a goal, `0` otherwise) that we will animate their tint from later. This keeps the helper focused: it does not care about rows or text—it only knows what one tile means.
 
 Now we need something to read the rows. The parser below walks each line, records whether each cell is walkable, and hands non-wall characters to `addTile`:
 

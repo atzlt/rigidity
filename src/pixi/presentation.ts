@@ -4,29 +4,21 @@ import type { InputBindings } from "./input";
 import type { LayerDefinition } from "./layers";
 import type { ProjectionFactory } from "./projection";
 import type { GameContext } from "./runtime";
-import type { EntityVisualDefinition } from "./visual";
+import type { EntityVisuals } from "./visual";
 
 /**
- * Visual-only lifecycle callbacks owned by the presentation and shared by
- * every host (`play`, scenes, workbench). Each receives the runtime's
- * `GameContext`, may be synchronous or return a promise, and is awaited by the
- * runtime. Errors are logged as
- * `rigidity: presentation <name> failed`, and later lifecycle stages still run.
+ * Callbacks for visual effects when a game enters, is solved, or leaves.
+ * `enter` runs after visuals mount and before input is enabled. `solved` runs
+ * after a step wins the game, after the transition hook and before the solved
+ * hook; undo and reset do not call it. `leave` runs before scene destruction
+ * on both quit and unmount. The runtime awaits returned promises, so entrance
+ * and win effects delay game actions, and exit effects delay teardown.
  *
- * - `enter` runs on every successful mount, including a runtime restored from
- *   a saved history, after layers and visuals are built and input is attached,
- *   before `hooks.start` and before input becomes enabled. Returning a promise
- *   delays readiness; actions attempted during it return `null`.
- * - `solved` runs only for a `step` transition that leaves the session
- *   solved, after `hooks.transition` and before `hooks.solved`. Undo and reset
- *   never trigger it, even when they land on a solved state. An async callback
- *   keeps game actions locked until it settles.
- * - `leave` runs before scene destruction on both `quit()` and `unmount()`.
- *   Awaiting it holds teardown until exit visuals finish.
+ * Use these callbacks for board-level visual effects. Put HUD updates, audio,
+ * persistence, and navigation in `GameHooks`.
  *
- * Put board-level entrance, win, and exit visuals here so every host gets
- * them; host HUD updates, audio, persistence, and navigation belong in
- * `GameHooks`.
+ * @see Presentation
+ * @see GameHooks
  */
 export interface PresentationLifecycle<S extends GameState, A> {
   /** Runs after the scene and all visuals/layers are mounted and input is attached, before `hooks.start` and before input is enabled. May be async; awaited by `mount()`. */
@@ -38,27 +30,29 @@ export interface PresentationLifecycle<S extends GameState, A> {
 }
 
 /**
- * Visual, input, animation, and lifecycle configuration for a `Game`. Every
- * field is optional; defaults are documented per field. The runtime reads the
- * presentation when mounting and owns everything created from it for that
- * runtime's lifetime; a presentation is configuration data and never mutates
- * session state.
+ * Chooses how a game appears and accepts input. Set `projection` to change how
+ * cells fit the viewport, `entityVisuals` to draw game entities, and `layers`
+ * to add or replace board drawing. Set `animator`, `input`, or `lifecycle` only
+ * when the defaults do not match the game.
  *
- * Layout is local to the presentation: there is no global theme, overlay
- * list, or z-index band table. Colors, fonts, and board style belong to layer
- * options or custom layers; sprite geometry belongs to visual definitions;
- * timing belongs to the animator factory; canvas background and page CSS
- * belong to the host. Missing entity visual definitions draw nothing—there is
- * no placeholder fallback.
+ * The default projection fits and centers the grid; the default layers draw a
+ * board and its entities; the default animator moves entities and fades them
+ * in or out. Input has no default key bindings. Layers paint in array order,
+ * from bottom to top. A type with no visual definition draws nothing. The host
+ * remains responsible for the canvas background, page layout, and CSS.
  *
- * `layers` paint bottom to top. Omitting it uses `[boardLayer(),
- * entityLayer()]`; `layers: []` paints no layers. `input` is explicit—no keys
- * are bound unless listed. Lifecycle callbacks are shared by every host,
- * including the workbench, and run around mounts and teardowns.
+ * @see Game
+ * @see GameRuntime
  *
- * @see defineGame
  * @example
+ * import type { Direction, GameState } from "rigidity/core";
  * import { boardLayer, entityLayer, fixedProjection, type Presentation } from "rigidity/pixi";
+ *
+ * interface MyState extends GameState { map: boolean[][]; entities: []; }
+ * type MyAction = Direction;
+ * declare function playEntranceAnimation(runtime: unknown): void;
+ * declare function playWinAnimation(runtime: unknown): Promise<void>;
+ * declare function playExitAnimation(runtime: unknown): Promise<void>;
  *
  * const presentation: Presentation<MyState, MyAction> = {
  *   projection: fixedProjection({ cellSize: 48 }),
@@ -89,16 +83,49 @@ export interface PresentationLifecycle<S extends GameState, A> {
  * };
  */
 export interface Presentation<S extends GameState, A> {
-  /** Builds the logical-to-screen projection. Defaults to `fitProjection()`, which fits and centers the grid. */
+  /**
+   * Builds the logical-to-screen projection with a {@link ProjectionFactory}.
+   * Defaults to `fitProjection()`, which fits and centers the grid.
+   * @see ProjectionFactory
+   * @see fitProjection
+   * @see fixedProjection
+   */
   projection?: ProjectionFactory;
-  /** Entity type to visual definition. Types without an entry draw nothing (an empty container); no placeholder art is generated. */
-  entityVisuals?: Record<string, EntityVisualDefinition<S, A>>;
-  /** Ordered bottom-to-top layer stack. Defaults to `[boardLayer(), entityLayer()]`; pass `[]` to paint no layers. */
+  /**
+   * {@link EntityVisuals} keyed by the literal `type` values in `S["entities"]`; declare
+   * entities as a discriminated union for subtype-safe factories and sprite
+   * callbacks. Missing types draw nothing.
+   * @see EntityVisuals
+   * @see EntityVisualFactory
+   */
+  entityVisuals?: EntityVisuals<S, A>;
+  /**
+   * Ordered bottom-to-top list of {@link LayerDefinition} entries. Defaults to
+   * `[boardLayer(), entityLayer()]`;
+   * pass `[]` to paint no layers.
+   * @see LayerDefinition
+   * @see CustomLayerDefinition
+   * @see EntityLayerDefinition
+   */
   layers?: LayerDefinition<S, A>[];
-  /** Transition animator factory. Defaults to `createDefaultAnimator()`, which handles movement, bindings, spawn, and despawn. */
+  /**
+   * {@link AnimatorFactory} for transitions. Defaults to `createDefaultAnimator()`, which
+   * handles movement, bindings, spawn, and despawn.
+   * @see AnimatorFactory
+   * @see createDefaultAnimator
+   */
   animator?: AnimatorFactory<S, A>;
-  /** Explicit typed keyboard bindings. Empty by default; no keys are bound implicitly. */
+  /**
+   * {@link InputBindings} for typed keyboard actions. Empty by default; no keys are bound
+   * implicitly.
+   * @see InputBindings
+   */
   input?: InputBindings<A>;
-  /** Optional visual lifecycle callbacks; omitting it runs no visual lifecycle callbacks. */
+  /**
+   * Optional {@link PresentationLifecycle} callbacks; omitting it runs no visual lifecycle
+   * callbacks.
+   * @see PresentationLifecycle
+   * @see GameHooks
+   */
   lifecycle?: PresentationLifecycle<S, A>;
 }

@@ -1,9 +1,21 @@
 import { cloneDeep, isEqual } from "lodash";
-import type { Delta, GameState, PropertyChange, Rules } from "./rules";
+import type { GameState } from "./entities";
+import type { Delta, PropertyChange, Rules } from "./rules";
 
-/** Completion status of a session. */
+/**
+ * Whether the current session state satisfies the game's `isSolved` rule.
+ *
+ * The session recomputes this after creation, restoration, accepted steps,
+ * undo, and reset. A solved session rejects new dispatches but still permits
+ * undo and reset.
+ */
 export type SessionStatus = "unsolved" | "solved";
-/** The three kinds of state transitions a session can produce. */
+/**
+ * The origin of a session transition.
+ *
+ * `step` records an accepted action; `undo` restores the preceding snapshot;
+ * `reset` appends a fresh copy of the initial state to history.
+ */
 export type TransitionKind = "step" | "undo" | "reset";
 /**
  * Ordered state snapshots of one level from its initial state to its current
@@ -27,6 +39,9 @@ export type SessionHistory<S extends GameState> = readonly S[];
  *
  * Transitions are produced by `Session.dispatch`, `Session.undo`, and
  * `Session.reset`; callers inspect them rather than constructing their own.
+ *
+ * @see Session
+ * @see Delta
  */
 export interface Transition<S extends GameState, A> {
   /** What caused the change: a dispatched action, an undo, or a reset. */
@@ -95,29 +110,23 @@ function stateDeltas<S extends GameState>(before: S, after: S): Delta[] {
 }
 
 /**
- * Headless state machine for one level. Keeps one non-empty array of state
- * snapshots from initial to current, exposed as `history`, while `rules` stays
- * separate. `dispatch`, `undo`, and `reset` update that history synchronously
- * and return a `Transition` describing the change; the solved flag is
- * recomputed from the current state after each change. Sessions never run
- * animation, hooks, or visuals—`GameRuntime` consumes transitions for that.
+ * Stores the state history for one level and applies actions to it. A session
+ * starts with a cloned initial state; accepted steps append snapshots, undo
+ * removes the current snapshot, and reset appends a fresh copy of the initial
+ * state. Sessions do not create visuals or play animations.
  *
- * The history starts with a single cloned snapshot, so a fresh session has
- * `history.length === 1`, `historyLength === 0`, and `canUndo === false`.
- * An accepted step appends its draft; undo pops the current state; reset
- * appends a fresh clone of `initial` without clearing earlier entries. Each
- * appended reset entry is undoable like any other state change.
+ * ## History and actions
  *
- * `dispatch` returns `null` when the session is solved or `rules.step` rejects
- * the action; rejected actions leave history and status untouched. `undo`
- * returns `null` only when the initial state is the sole entry. `reset` always
- * produces a transition and appends a history entry.
+ * A rejected action, or a dispatch after the level is solved, returns `null`
+ * without changing history. Undo returns `null` when there is no earlier
+ * snapshot. Reset always adds a history entry, so it can itself be undone.
  *
- * Create a fresh session with `createSession`, or rebuild a saved one with
- * `restoreSession`; avoid calling the constructor directly. A host that needs
- * checkpoints should clone `session.history` and store only that state array,
- * keeping the rules object separate.
+ * Use `createSession` for a new level and `restoreSession` for saved history.
+ * Clone `history` before storing a checkpoint; the session exposes its live
+ * history array.
  *
+ * @see GameState
+ * @see Rules
  * @see createSession
  * @see restoreSession
  * @example
@@ -172,7 +181,12 @@ export class Session<S extends GameState, A> {
     return this.states[this.states.length - 1];
   }
 
-  /** Full state history from initial to current. This is the live array; treat it as read-only and clone it to keep a checkpoint. */
+  /**
+   * Full state history from initial to current. This is the live array; treat
+   * it as read-only and clone it to keep a checkpoint.
+   * @see SessionHistory
+   * @see restoreSession
+   */
   get history(): SessionHistory<S> {
     return this.states;
   }
@@ -273,7 +287,6 @@ export class Session<S extends GameState, A> {
  * session is returned and the exception propagates to the caller.
  *
  * @see restoreSession
- * @see Session
  * @example
  * import { createSession } from "rigidity/core";
  *

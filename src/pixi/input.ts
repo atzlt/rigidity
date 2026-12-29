@@ -1,25 +1,23 @@
 /**
- * Explicit keyboard bindings owned by a presentation. No keys are bound
- * implicitly, and keys are matched against `KeyboardEvent.key` exactly.
+ * Maps keyboard keys to game actions and runtime controls. No keys are bound
+ * by default. Keys are matched against `KeyboardEvent.key` exactly, so `"w"`
+ * and `"W"` are separate bindings. Action keys dispatch only while the runtime
+ * accepts game actions; undo, reset, and quit remain available during an
+ * animation so they can interrupt it.
  *
- * This type only supplies bindings; the runtime applies a fixed event policy.
- * Events that are already `defaultPrevented`, come from editable targets
- * (`input`, `textarea`, `select`, contenteditable), or carry `ctrlKey`,
- * `metaKey`, or `altKey` are ignored. Auto-repeated keydowns are accepted.
- * Quit keys are checked before undo keys, then reset keys; a matching control
- * key calls `preventDefault()` and starts the control action. Otherwise an
- * action key calls `preventDefault()` and dispatches only while the runtime
- * accepts game actions (`inputEnabled`); action keys while locked or unbound
- * keys are not prevented.
+ * Events from text fields, with modifier keys, or already handled by another
+ * listener are ignored. Matching control keys are checked in quit, undo, then
+ * reset order.
  *
- * Undo, reset, and quit remain available while mounted and not closing, even
- * during a running transition, so they can interrupt animations. Action keys
- * wait until the transition and its hooks have settled.
+ * @see Presentation.input
+ * @see InputBindings.actions
+ * @see GameRuntime
  *
  * @example
+ * import type { Direction } from "rigidity/core";
  * import type { InputBindings } from "rigidity/pixi";
  *
- * const input: InputBindings<MyAction> = {
+ * const input: InputBindings<Direction> = {
  *   actions: {
  *     ArrowLeft: "left",
  *     ArrowRight: "right",
@@ -42,7 +40,7 @@ export interface InputBindings<A> {
   quit?: readonly string[];
 }
 
-/** True when `target` is an `input`, `textarea`, `select`, or contenteditable element, in which case runtime keyboard handling ignores the event. */
+/** @internal Runtime keyboard-event filter. */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) {
     return false;

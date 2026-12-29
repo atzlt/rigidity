@@ -1,28 +1,31 @@
 # 10. Custom animation
 
-The default animator already handles movement, host fades, bindings, and timeline cancellation. Games usually add a few game-specific effects on top: a bump when a box is pushed, a flash when a switch toggles, a shadow teleport paired with a delay, or an entrance animation. Rigidity offers two extension levels:
+The default animator handles entity movement, bound numeric properties, and spawn/despawn fades. Add a registered motion for effects driven by deltas. Use a custom animator when the game needs a different animation system or asynchronous work.
 
 1. **Register motions on the default animator** for delta-driven effects.
 2. **Replace the animator factory** for fully custom scheduling, non-GSAP async work, or a different animation system.
 
 ## Choosing an extension level
 
-| Need                                           | Use                                                          |
-| ---------------------------------------------- | ------------------------------------------------------------ |
-| Custom delta tag (`bump`, `flash`, `light`)    | Default animator + `animator.register`                       |
-| Change how a built-in delta type behaves       | Register a replacement motion for that type                  |
-| Add pauses or sequences beside default tweens  | Registered motion using the shared timeline                  |
-| Animate layers or non-entity visuals           | Registered motion using `shared` handles, or custom animator |
-| Async work (timers, assets, sounds) or no GSAP | Custom `AnimatorFactory`                                     |
-| Transition-wide logic independent of deltas    | Custom animator                                              |
+| Need                                          | Use                                                          |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| Custom delta tag (`bump`, `flash`, `light`)   | Default animator + `animator.register`                       |
+| Change how a built-in delta type behaves      | Register a replacement motion for that type                  |
+| Add pauses or sequences beside default tweens | Registered motion using the shared timeline                  |
+| Animate layers or non-entity visuals          | Registered motion using `shared` handles, or custom animator |
+| Async work or a different animation system    | Custom `AnimatorFactory`                                     |
+| Transition-wide logic independent of deltas   | Custom animator                                              |
 
-Starting with `register` is usually enough. A custom animator reimplements movement, fades, binding tweening, and cancellation, or wraps the default animator manually.
+`register` is enough for most game-specific effects. A custom animator replaces the default, so it must implement all movement, fades, bindings, cancellation, and final visual values the game needs.
 
 ## Registering motions
 
 ```ts
-import type { Delta } from "rigidity/core";
+import type { Direction } from "rigidity/core";
 import { createDefaultAnimator, visualContent, type Motion } from "rigidity/pixi";
+import type { PushState } from "./level";
+
+declare const entityVisuals: EntityVisuals<PushState, Direction>;
 
 const animator = createDefaultAnimator<PushState, Direction>({
   timing: { move: 0.12, spawn: 0.18, remove: 0.12, ease: "power1.out" },
@@ -59,16 +62,16 @@ const presentation: Presentation<PushState, Direction> = {
 };
 ```
 
-Key facts:
+A registered motion is responsible for adding timeline work for one delta type while the timeline is paused. Its constraints are:
 
-- **Motion registration is keyed by delta type.** `register(type, motion)` adds a new type or replaces a built-in motion (`transition`, `spawn`, `despawn`). There is one motion per delta type; branch inside it on payload fields if needed.
-- **Motions run synchronously while the timeline is paused.** Return `void`; do not call `play()`, `kill()`, or `await` inside a motion. The default animator plays the timeline after processing all deltas.
-- **Motions run in delta order**, before the automatic changed-binding pass for that delta.
-- **`api.timeline` is shared** with built-in tweens. Use position parameters deliberately: `0` aligns with the start, `"<"` with the previous tween's start, `">"` with the previous tween's end, numeric times are absolute, and relative strings like `"-=0.05"` offset from the previous position. Omitting the position appends after the current timeline end.
-- **Choose durations explicitly** for custom tweens. `api.timing` exposes the animator's configured timing if we want consistency.
-- **`api.entity(id)` returns the live handle** `{ host, visual }`, including hosts pending removal. `api.beforeEntity(id)` and `api.afterEntity(id)` return entity snapshots. Narrow `delta.id` before lookup.
-- **Automatic binding tweening still runs after the motion** for any numeric `id` and changed view bindings. If we manually tween a property that also has an automatic binding, we create two conflicting tweens; disable one side. The default animator's first-wins dedupe covers its own binding pass, not tweens added directly.
-- **Deltas without a numeric `id`** can still be handled. If a global motion needs an entity visual, look it up through a shared handle, the entity lookup on the animator context, or a captured closure.
+- **Keyed by delta type.** `register(type, motion)` adds a new type or replaces a built-in motion (`transition`, `spawn`, `despawn`). There is one motion per delta type; branch inside it on payload fields if needed.
+- **Synchronous.** Motions run while the timeline is paused. Return `void`; do not call `play()`, `kill()`, or `await` inside a motion. The default animator plays the timeline after processing all deltas.
+- **Ordered.** Motions run in delta order, before the automatic changed-binding pass for that delta.
+- **Shared timeline.** `api.timeline` includes built-in tweens. Use position parameters deliberately: `0` aligns with the start, `"<"` with the previous tween's start, `">"` with the previous tween's end, numeric times are absolute, and relative strings like `"-=0.05"` offset from the previous position. Omitting the position appends after the current timeline end.
+- **Explicit durations.** Choose durations for custom tweens; `api.timing` exposes the animator's configured timing for consistency.
+- **Live handles and snapshots.** `api.entity(id)` returns the live handle `{ host, visual }`, including hosts pending removal. `api.beforeEntity(id)` and `api.afterEntity(id)` return entity snapshots. Narrow `delta.id` before lookup.
+- **Binding overlap.** Automatic binding tweening still runs after the motion for any numeric `id` and changed view bindings. Manually tweening a property that also has an automatic binding creates two conflicting tweens; disable one side. The default animator's first-wins claim covers its own binding pass, not tweens added directly.
+- **Globals.** Deltas without a numeric `id` can still be handled. If a global motion needs an entity visual, look it up through a shared handle, an entity lookup, or a captured closure.
 
 ### Using the projection and host
 
@@ -76,18 +79,12 @@ Movement-like custom motions should use `cellRect(api.projection, x, y)` and set
 
 ```ts
 animator.register("teleport", (delta, api) => {
-  const motion = delta as { id?: unknown; x?: unknown; y?: unknown };
-  if (
-    typeof motion.id !== "number" ||
-    typeof motion.x !== "number" ||
-    typeof motion.y !== "number"
-  ) {
+  if (typeof delta.id !== "number" || typeof delta.x !== "number" || typeof delta.y !== "number")
     return;
-  }
-  const handle = api.entity(motion.id);
+  const handle = api.entity(delta.id);
   if (!handle) return;
 
-  const rect = cellRect(api.projection, motion.x, motion.y);
+  const rect = cellRect(api.projection, delta.x, delta.y);
   handle.host.position.set(rect.x, rect.y);
 });
 ```
@@ -122,7 +119,7 @@ animator.register("spawn", (delta, api) => {
 });
 ```
 
-If we replace `transition`, we are responsible for its position and property behavior. The built-in motion functions `transitionMotion`, `spawnMotion`, and `despawnMotion` are exported if we want to wrap or reuse pieces of them.
+If the `transition` motion is replaced, the replacement is responsible for its position and property behavior. The built-in functions `transitionMotion`, `spawnMotion`, and `despawnMotion` are exported to wrap or reuse pieces of them.
 
 Likewise, a transition-specific effect can inspect `api.transition.kind`:
 
@@ -133,7 +130,7 @@ animator.register("bump", (delta, api) => {
 });
 ```
 
-### Automatic box highlighting without a custom motion
+### Automatic highlighting without a custom motion
 
 Before writing a motion, check whether declarative bindings suffice. If a box has a numeric state property `glow`, its visual can declare:
 
@@ -164,7 +161,9 @@ interface AnimatorContext<S, A> {
 }
 ```
 
-A no-op animator resolves immediately and leaves all visual values unchanged; it is useful only when nothing visible needs to move or change:
+A custom animator owns the entire transition animation and is responsible for final visual state. The runtime still reconciles new and removed hosts, awaits `play`, and runs cleanup and hooks; it never snaps survivors afterward.
+
+A no-op animator resolves immediately and leaves all visual values unchanged:
 
 ```ts
 const instantAnimator: AnimatorFactory<MyState, MyAction> = () => ({
@@ -172,7 +171,7 @@ const instantAnimator: AnimatorFactory<MyState, MyAction> = () => ({
 });
 ```
 
-This is useful for tests or host-selected reduced-motion modes.
+It is useful only when nothing visible needs to move or change, such as tests or host-selected reduced-motion modes.
 
 A custom animator that performs asynchronous work must keep a cancellation flag and settle its promise in every path:
 
@@ -268,9 +267,9 @@ The wrapper resolves once, cancels both its timer and the base timeline, and del
 
 ### Custom animator contract
 
-- `play(transition)` must resolve when the animation finishes **or is cancelled**. An unresolved promise locks game actions indefinitely.
-- `cancel()` must stop in-flight work and settle the pending `play` promise. The runtime calls it when undo/reset supersedes a busy transition, when quit or unmount begins, and on teardown.
-- Use `ctx.entity(id)` for live handles (including pending removals), `ctx.texture(ref)` for texture lookup, and `transition.before`/`after` for snapshots. New entity visuals exist before `play`; removed hosts stay until cleanup.
+- `play(transition)` must resolve when the animation finishes or is cancelled. An unresolved promise locks game actions indefinitely.
+- `cancel()` must stop in-flight work and settle the pending `play` promise.
+- Use `ctx.entity(id)` for live handles (including pending removals), `ctx.texture(ref)` for texture lookup, and `transition.before` and `transition.after` for snapshots. New entity visuals exist before `play`; removed hosts stay until cleanup.
 - An exception thrown or rejected from `play` is caught by the runtime, logged as `rigidity: animator failed`, and cleanup still runs when the transition is current. Do not use exceptions as normal cancellation.
 - `ctx.shared` is the same per-runtime scratch map available to visuals and layers. Use it to find layer containers for board-wide effects.
 - Importing `rigidity/pixi` registers GSAP's Pixi plugin, so `pixi: { ... }` tween properties work out of the box.
@@ -282,10 +281,10 @@ GSAP timelines need jsdom or a browser. Useful runtime test patterns:
 - After `dispatch`, `inputEnabled` remains false until `play` and hooks settle; wait for idle with a timeout before asserting final positions and alpha.
 - While a gated animator is paused, assert reconcile state: surviving hosts stay at their before pixel position; new hosts sit at their after cell; removed hosts still exist.
 - Assert final positions by `cellRect(projection, x, y)` rather than hard-coded cell arithmetic.
-- Test cancellation by starting a gated animation, dispatching undo/reset, releasing or cancelling, and asserting the superseded transition does not clean up or call hooks.
+- Test cancellation by starting a gated animation, dispatching undo or reset, releasing or cancelling, and asserting the superseded transition does not clean up or call hooks.
 - Assert rejected actions never call the animator.
 
-## Common pitfalls
+## Things to watch for
 
 - **Awaiting inside a registered motion.** Motions are synchronous; use a custom animator for async work.
 - **Replacing a built-in motion by accident.** Registering `"transition"`, `"spawn"`, or `"despawn"` replaces its built-in behavior.

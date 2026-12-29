@@ -6,9 +6,17 @@ export interface BoxEntity extends Entity {
   glow: number;
 }
 
+export interface PlayerEntity extends Entity {
+  type: "player";
+}
+
+export interface GoalEntity extends Entity {
+  type: "goal";
+}
+
 export interface PushState extends GameState {
   map: Grid<boolean>;
-  entities: Entity[];
+  entities: (PlayerEntity | BoxEntity | GoalEntity)[];
   playerId: number;
 }
 

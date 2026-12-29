@@ -2,113 +2,18 @@
 
 # Level workbench
 
-Source: `src/editor/workbench.ts`
+<div class="api-meta api-symbol"><span class="api-kind">Module</span><span>Source: `src/editor/workbench.ts`</span></div>
 
 ## Interfaces
 
-### LevelFormat
-
-Text parser and optional printer for levels in the workbench. `parse` turns
-editor text into an initial game state; `stringify` is optional and is not
-used by the default workbench UI.
-
-```ts
-export interface LevelFormat<S extends GameState = GameState> {
-  parse(text: string): S;
-  stringify?(state: S): string;
-}
-```
-
-**Member details**
-
-- `parse` — Parses level text into an initial game state. Throw an `Error` with a readable message to report validation failures; the workbench shows `Error.message` or `String(error)` in its status bar.
-- `stringify` — Optional inverse of `parse` for external tools and tests; reads an initial state and returns canonical text. Not invoked by `mountWorkbench` itself.
-
-### WorkbenchHandle
-
-Handle returned by `mountWorkbench`; not constructed directly.
-
-```ts
-export interface WorkbenchHandle {
-  readonly element: HTMLElement;
-  readonly editor: EditorView;
-  getText(): string;
-  setText(text: string): void;
-  run(): Promise<void>;
-  destroy(): Promise<void>;
-  focus(): void;
-}
-```
-
-**Member details**
-
-- `element` — Semantic root element `.rigidity-workbench`; the host owns its styling and sizing.
-- `editor` — Live CodeMirror `EditorView` used for the level text.
-- `getText` — Returns the current editor document text.
-- `setText` — Replaces the editor document with `text` without running or focusing it.
-- `run` — Reads editor text, calls `format.parse`, and mounts gameplay in the play host with `play()`. On parse or `play` failure, shows the error in the status bar and returns to the editor. Resolves when the attempt finishes; concurrent calls are ignored while starting or playing.
-- `destroy` — Awaits any in-progress run, destroys a running game handle, destroys the editor, and removes the root. Idempotent.
-- `focus` — Focuses the CodeMirror editor.
-
-### WorkbenchOptions
-
-Configuration for `mountWorkbench`. Pass an object literal to
-`mountWorkbench`; it is not stored or reused after mounting.
-
-```ts
-export interface WorkbenchOptions<S extends GameState, A> {
-  game: Game<S, A>;
-  format: LevelFormat<S>;
-  initialText: string;
-  language?: Extension;
-  extensions?: Extension[];
-  storageKey?: string;
-  container?: HTMLElement;
-  keyboard?: boolean;
-}
-```
-
-**Member details**
-
-- `game` — Complete game definition passed unchanged to embedded `play()`, including rules, presentation, and presentation lifecycle.
-- `format` — Parser used when Play or `Mod-/` runs; the optional printer is not used by the default UI.
-- `initialText` — Editor text used when no saved draft exists for `storageKey`.
-- `language` — Extra CodeMirror language extension for editor highlighting or completion; independent of `format.parse`.
-- `extensions` — Extra CodeMirror extensions appended after the built-ins.
-- `storageKey` — `localStorage` key for draft persistence. Every editor document change writes it; omit to disable saving. Storage errors are ignored.
-- `container` — Element the workbench root is appended to. Defaults to `document.body`; requires a browser document.
-- `keyboard` — Passed to `play()` as the embedded gameplay keyboard setting. Defaults to true.
+| Name | Summary |
+| --- | --- |
+| <span id="levelformat"></span>[`LevelFormat`](/reference/editor/workbench/LevelFormat) | Converts between editor text and a game state. |
+| <span id="workbenchhandle"></span>[`WorkbenchHandle`](/reference/editor/workbench/WorkbenchHandle) | Controls for a mounted workbench. |
+| <span id="workbenchoptions"></span>[`WorkbenchOptions`](/reference/editor/workbench/WorkbenchOptions) | Configuration for one mounted workbench. |
 
 ## Functions
 
-### mountWorkbench
-
-Mounts a CodeMirror level editor and embedded game player into
-`options.container`. The root uses `.rigidity-workbench*` class names and
-injects no CSS. Running parses the editor text, calls `play(game,
-initialState, { hooks, keyboard, container: playHost, resizeTo: playHost })`,
-and uses internal hooks to set `Solved.` in the status bar on a solved step
-and return to the editor when gameplay closes. The host owns all page layout
-and styling. Throws outside a DOM environment.
-
-```ts
-import { mountWorkbench } from "rigidity/editor";
-
-const workbench = mountWorkbench({
-  game: pushGame,
-  format: pushFormat,
-  initialText: starterLevelText,
-  storageKey: "push-level",
-  container: document.getElementById("editor")!,
-});
-document
-  .getElementById("play")!
-  .addEventListener("click", () => void workbench.run());
-// Later: await workbench.destroy();
-```
-
-```ts
-function mountWorkbench<S extends GameState, A>(
-  options: WorkbenchOptions<S, A>,
-): WorkbenchHandle;
-```
+| Name | Summary |
+| --- | --- |
+| <span id="mountworkbench"></span>[`mountWorkbench`](/reference/editor/workbench/mountWorkbench) | Mounts a level editor beside an embedded game player. |

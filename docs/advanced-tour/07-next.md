@@ -16,7 +16,8 @@ The rules return a `portal` delta alongside the player’s `transition` delta. I
 
 ```ts
 animator.register("portal", (delta, api) => {
-  const handle = api.entity(delta.id as number);
+  if (typeof delta.id !== "number") return;
+  const handle = api.entity(delta.id);
   if (!handle) return;
   api.timeline.to(
     visualContent(handle.visual),
@@ -30,7 +31,7 @@ The motion shares the transition timeline with the slide and finishes before `ho
 
 ## Give pieces their own drawings
 
-The player and portal use simple sprite specs in the presentation. Replacing either with a custom `EntityVisual` factory lets us draw rings, faces, or animated markers directly in `layout()` using `ctx.projection.cellWidth` and `cellHeight`, just as the push puzzle’s box does. Remember to center the root’s pivot and position if a motion scales it.
+The player and portal use sprite specs. Use an [`EntityVisualFactory`](/reference/pixi/visual/EntityVisualFactory) when they need a custom Pixi display tree; its returned [`EntityVisual`](/reference/pixi/visual/EntityVisual) owns those objects and can redraw projection-sized geometry in `layout(projection)`. See the [entity visual guide](../guide/07-entity-views.md) for the factory and returned visual. If an animation scales the root, set its pivot and position so it scales around the intended point.
 
 ## Explore the guide
 

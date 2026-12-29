@@ -1,13 +1,13 @@
 # 6. Presentation, projection, and layers
 
-`Presentation<S, A>` is the visual half of a `Game<S, A>`. It describes how the board is projected onto screen pixels, how entities are drawn, which layers paint the scene, how transitions are animated, which keys are bound to typed actions, and which lifecycle callbacks wrap a scene. Every field is optional, so a small game can rely on the defaults while a custom one replaces only what it needs.
+`Presentation<S, A>` configures how a game is drawn and controlled. It selects a projection, entity visuals, layers, animation, key bindings, and visual lifecycle callbacks. The runtime creates these parts when it mounts and owns them until teardown. Presentation code does not change session state.
 
 ## The presentation object
 
 ```ts
 interface Presentation<S extends GameState, A> {
   projection?: ProjectionFactory;
-  entityVisuals?: Record<string, EntityVisualDefinition<S, A>>;
+  entityVisuals?: EntityVisuals<S, A>;
   layers?: LayerDefinition<S, A>[];
   animator?: AnimatorFactory<S, A>;
   input?: InputBindings<A>;
@@ -15,57 +15,82 @@ interface Presentation<S extends GameState, A> {
 }
 ```
 
-Each field has a useful default:
+`entityVisuals` has one entry per entity `type`. Use a union of entity interfaces with literal `type` fields when a visual needs type-specific data; TypeScript then checks each visual against its matching entity kind.
 
-- `projection` maps logical cells to pixel rectangles. The default `fitProjection()` fits and centers the grid in the viewport.
-- `entityVisuals` maps an entity `type` to an `EntityVisual` factory or sprite spec. Missing types draw nothing.
-- `layers` is the ordered, bottom-to-top scene stack. The default is `[boardLayer(), entityLayer()]`.
-- `animator` is the transition animator. The default handles movement, property tweens, spawn, and despawn.
-- `input` maps `KeyboardEvent.key` values to typed actions and optional undo/reset/quit keys. There are no implicit key bindings.
-- `lifecycle` holds optional visual callbacks: `enter`, `solved`, and `leave`.
+Every field is optional and has a default:
 
-There is no global theme, overlay list, z-index band table, or placeholder fallback. Visual choices live in the projection, entity visuals, layers, animator options, and host page styling. Runtime-local scratch resources belong in `VisualContext.shared`.
+- `projection` is a factory that builds the logical-to-pixel projection for a viewport and grid extent. The default `fitProjection()` fits and centers the grid in the viewport.
+- `entityVisuals` maps each literal entity `type` to its sprite spec or factory. Declare `state.entities` as a discriminated union so each definition is checked against the matching entity subtype. Missing types draw nothing; there is no placeholder fallback.
+- `layers` is the ordered, bottom-to-top stack of layer definitions, each of which creates one layer's root container. The default is `[boardLayer(), entityLayer()]`; `layers: []` paints no layers.
+- `animator` is an animator factory invoked once per runtime mount. The default handles movement, property tweens, spawn, and despawn.
+- `input` maps `KeyboardEvent.key` values to typed actions and optional undo, reset, and quit keys. There are no implicit key bindings.
+- `lifecycle` holds optional visual callbacks — `enter`, `solved`, and `leave` — shared by every host.
 
-## Projection: logical cells to screen pixels
+There is no global theme, overlay list, z-index band table, or placeholder art. Colors, fonts, and board style belong to layer options or custom layers; sprite geometry belongs to visual definitions; animation timing belongs to the animator factory; canvas background and page CSS belong to the host. Per-runtime scratch handles belong in `VisualContext.shared`.
 
-Everything visual works in stage pixels. The projection is the single place that translates logical cell coordinates into pixel rectangles:
+## Projection: cells to pixels
+
+Visual positions and sizes use pixels relative to the Pixi stage. A projection converts a cell's grid coordinates into a screen position and rectangle. Viewports use Pixi's `RectangleLike` shape (`x`, `y`, `width`, `height`); points use its `PointData` shape (`x`, `y`):
 
 ```ts
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import type { PointData, RectangleLike } from "pixi.js";
 
+interface ProjectionLayout {
+  viewport: RectangleLike; // board area in stage-local pixels
+  columns: number; // grid columns
+  rows: number; // grid rows
+}
+```
+
+A `ProjectionFactory` calculates a `Projection` from the current viewport and map dimensions. A viewport is the stage-pixel rectangle available to the board. Use `fitProjection()` to fit and center the grid, or `fixedProjection({ cellSize })` to choose a fixed cell size and center the grid. Assign the factory to `Presentation.projection`; the runtime calls it at mount and when the viewport or map dimensions change:
+
+```ts
+const presentation: Presentation<MyState, MyAction> = {
+  projection: fitProjection({ padding: 12 }),
+};
+```
+
+Write a custom factory only when the built-in sizing and placement rules do not match your layout. For example, this one uses 32-pixel cells and leaves a 24-pixel margin from the viewport's top-left:
+
+```ts
+import { createProjection, type ProjectionFactory } from "rigidity/pixi";
+
+const paddedBoard: ProjectionFactory = ({ viewport }) => {
+  return createProjection({ x: viewport.x + 24, y: viewport.y + 24 }, 32, 32);
+};
+
+const presentation: Presentation<MyState, MyAction> = {
+  projection: paddedBoard, // The runtime evaluates it; do not call it yourself.
+};
+```
+
+Here, the runtime passes the viewport object to `paddedBoard`. The factory adds the margin to that viewport's origin and returns a projection with 32-pixel cells. The `columns` and `rows` are not needed for this particular rule; a factory that centers a fixed-size board would use them to calculate `origin`. The runtime reevaluates the function when the viewport or map dimensions change.
+
+The returned `Projection` is plain data. `origin` gives the pixel position of grid boundary `(0, 0)`; `scaleX` and `scaleY` give the pixel advance per cell. Negative scales reverse an axis. `cellRect` normalizes the resulting bounds, but a projection does not transform a Pixi container or mirror artwork; apply a display-object transform separately if the art itself should flip.
+
+```ts
 interface Projection {
-  origin: Offset; // pixel position of cell boundary (0, 0)
-  scaleX: number; // cell width in pixels; negative mirrors horizontally
-  scaleY: number; // cell height in pixels; negative mirrors vertically
+  origin: PointData; // pixel position of cell boundary (0, 0)
+  scaleX: number; // cell advance in pixels; negative mirrors horizontally
+  scaleY: number; // cell advance in pixels; negative mirrors vertically
   readonly cellWidth: number; // derived: Math.abs(scaleX)
   readonly cellHeight: number; // derived: Math.abs(scaleY)
 }
 
-interface ProjectionLayout {
-  viewport: Rect;
-  columns: number;
-  rows: number;
-}
-
 type ProjectionFactory = (layout: ProjectionLayout) => Projection;
 
-function cellRect(projection: Projection, x: number, y: number): Rect;
-function cellCenter(projection: Projection, x: number, y: number): Offset;
+function cellRect(projection: Projection, x: number, y: number): RectangleLike;
+function cellCenter(projection: Projection, x: number, y: number): PointData;
 ```
 
-A projection is plain data created with `createProjection(origin, scaleX, scaleY)`: a cell boundary `(x, y)` maps to `origin + (x, y) * (scaleX, scaleY)`. `cellWidth` and `cellHeight` are derived getters (`Math.abs(scaleX)` and `Math.abs(scaleY)`), and `cellRect`/`cellCenter` are derived helpers over the same data. Negative `scaleX` or `scaleY` mirrors horizontally or vertically. The runtime evaluates the projection from the current viewport and grid extent, so it follows both the board size and map dimensions.
+`createProjection(origin, scaleX, scaleY)` builds projection data and derives `cellWidth` and `cellHeight` from the absolute scales. For a cell at `(x, y)`, `cellRect` returns the rectangle between its two projected x and y boundaries, with positive width and height—even when an axis has a negative scale. Use `cellCenter` when a drawing needs the projected center point instead.
 
-Built-ins:
+The built-in factories are usually all a game needs:
 
-- `fitProjection(options?)` is the default. It computes a uniform cell size that fits the viewport, centers the grid, and optionally accepts `padding` and `maxCellSize`.
-- `fixedProjection({ cellSize, x?, y? })` keeps a fixed pixel cell size. It centers the grid unless an explicit cell `(0, 0)` origin is supplied.
+- `fitProjection(options?)` computes one uniform cell size that fits the viewport, centers the grid, and accepts optional `padding` and `maxCellSize`.
+- `fixedProjection({ cellSize, x?, y? })` uses a fixed pixel cell size. It centers the grid unless an explicit cell `(0, 0)` origin is supplied. It throws `RangeError` when `cellSize` is not a positive finite number.
 
-Projection combinators transform the data and return new factories:
+Projection combinators wrap another factory and return a new one:
 
 ```ts
 projection: reflectProjection(
@@ -74,30 +99,30 @@ projection: reflectProjection(
 );
 ```
 
-- `translateProjection(factory, { x, y })` adds to `origin`.
-- `scaleProjection(factory, factor, pivot?)` scales `origin` around a pixel pivot and multiplies `scaleX`/`scaleY`; the default pivot is the viewport center.
+- `translateProjection(factory, { x, y })` adds to the base `origin`.
+- `scaleProjection(factory, factor, pivot?)` multiplies `scaleX` and `scaleY`, scaling `origin` around a pixel pivot that defaults to the viewport center. It throws unless `factor` is positive and finite.
 - `reflectProjection(factory, "x" | "y", pivot?)` mirrors along that axis by negating the corresponding scale and reflecting `origin` across the axis through the pivot (default: viewport center).
 
-A projection maps cell rectangles, not artwork orientation. If a game wants mirrored sprites as well, that is a transform inside a visual or layer.
+Visuals and layers must derive every cell rectangle from the active projection through helpers such as `cellRect`; they must not bake cell pixels into their own state.
 
 ## Viewport and layout
 
-`GameRuntime` mounts one root container into the host stage. A `viewport` rectangle in stage-local pixels defines where the board lives; it does not have to cover the whole stage. The host can reserve part of a window for a HUD and pass only the board rectangle.
+`GameRuntime` mounts one scene root into the host stage. Its `viewport` is the stage-pixel rectangle reserved for the board; it can be smaller than the stage when the host needs room for a HUD.
 
-When the scene mounts, and whenever `setViewport(rect)` is called, the runtime:
+The runtime owns layout timing. When the scene mounts, when the host calls `setViewport(rect)`, and when a transition changes the map's column or row count, the runtime automatically:
 
-1. evaluates the projection for the new viewport and current grid extent;
+1. evaluates the projection factory for the current viewport and grid extent;
 2. calls `layout(projection)` on custom layers and entity visuals;
 3. moves each entity host to the projected cell rectangle origin;
 4. re-sorts entity hosts using projected rows.
 
-When a transition changes the map's column or row count, the runtime also recomputes the projection and lays out layers and visuals before reconciling hosts. Layers and visuals receive pixel geometry through `layout`; there is no scaled board container and no `cellWidth` baked into views.
+Neither layers nor visuals should call `layout` themselves on resize, and there is no scaled board container or baked `cellWidth` in views. Layers and visuals only implement `layout` to rebuild their pixel geometry when the runtime invokes it.
 
 `play()` uses the full application screen as the viewport and tracks window or element resizes by default. With `GameRuntime`, the host calls `setViewport(rect)` from its own resize handler. Passing an explicit `viewport` to `play()` also leaves resize tracking to the host.
 
 ## The layer stack
 
-`Presentation.layers` is an ordered array painted bottom to top. It removes the need for exported z-index constants and separate overlay concepts. The built-in stack is:
+`Presentation.layers` is an ordered array painted bottom to top. The first root is drawn behind later roots; array order replaces exported z-index constants and separate overlay concepts. The default stack is:
 
 ```ts
 layers: [
@@ -106,7 +131,7 @@ layers: [
 ];
 ```
 
-Custom entries are ordinary `Layer` definitions; a light mask, trace, background, or tooltip is just another layer placed in the array. Layers can also be inserted between multiple entity layers. See [chapter 8](./08-overlays-and-layers.md).
+Both are ordinary layer definitions. Custom entries — a light mask, trace, background pattern, or tooltip — are layers placed at the stack position where they belong, including between multiple entity layers.
 
 ## Input in the presentation
 
@@ -129,7 +154,7 @@ const presentation: Presentation<MyState, MyAction> = {
 };
 ```
 
-There are no default action bindings. If `actions` omits a key, that key does nothing; if `undo`, `reset`, or `quit` is omitted, that control has no keyboard shortcut. Keys are matched against `KeyboardEvent.key` exactly. Event filtering and runtime gating are covered in [chapter 11](./11-runtime-and-input.md).
+No keys are bound unless listed. If `actions` omits a key, that key does nothing; if `undo`, `reset`, or `quit` is omitted, that control has no keyboard shortcut. Keys are matched against `KeyboardEvent.key` exactly. The runtime, not the presentation, applies event filtering and action gating.
 
 ## A complete presentation
 
@@ -158,11 +183,11 @@ const presentation: Presentation<MyState, MyAction> = {
 };
 ```
 
-Nothing in a presentation mutates state. `GameRuntime` reads it when mounting, passes a live `VisualContext` to visual and layer factories, creates the animator from `presentation.animator` or the default factory, and keeps the projection synchronized with the viewport.
+The runtime reads this object when mounting, passes a live `VisualContext` to visual and layer factories, creates the animator from `presentation.animator` or the default factory, and keeps the projection synchronized with the viewport.
 
-## Common mistakes
+## Things to watch for
 
 - **Zero-sized container in `play()`.** If the host element has no CSS size, resize measurements are zero. Give it explicit dimensions.
 - **Forgetting `setViewport`.** `GameRuntime` does not watch the window; call `setViewport(rect)` when the host layout changes. `play()` tracks resizes unless an explicit viewport is supplied.
-- **Expecting a missing view to draw something.** Entity types without an entry in `entityVisuals` draw nothing; the framework does not invent placeholder graphics.
+- **Expecting a missing visual to draw something.** Entity types without an entry in `entityVisuals` draw nothing; the framework does not invent placeholder graphics.
 - **Putting colors, fonts, or timings in a global theme.** Those belong to the specific layer options, entity visuals, animator options, and host page CSS.

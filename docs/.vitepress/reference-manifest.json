@@ -4,19 +4,646 @@
     "items": [
       {
         "text": "Entities",
-        "link": "/reference/core/entities"
+        "link": "/reference/core/entities",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>Entity</code>",
+                "link": "/reference/core/entities/Entity"
+              },
+              {
+                "text": "<code>GameState</code>",
+                "link": "/reference/core/entities/GameState"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>addEntity</code>",
+                "link": "/reference/core/entities/addEntity"
+              },
+              {
+                "text": "<code>entitiesAt</code>",
+                "link": "/reference/core/entities/entitiesAt"
+              },
+              {
+                "text": "<code>entitiesOfType</code>",
+                "link": "/reference/core/entities/entitiesOfType"
+              },
+              {
+                "text": "<code>entityById</code>",
+                "link": "/reference/core/entities/entityById"
+              },
+              {
+                "text": "<code>findEntities</code>",
+                "link": "/reference/core/entities/findEntities"
+              },
+              {
+                "text": "<code>findEntity</code>",
+                "link": "/reference/core/entities/findEntity"
+              },
+              {
+                "text": "<code>removeEntity</code>",
+                "link": "/reference/core/entities/removeEntity"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/core/entities/Entity",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>id</code>",
+                    "link": "/reference/core/entities/Entity#id"
+                  },
+                  {
+                    "text": "<code>type</code>",
+                    "link": "/reference/core/entities/Entity#type"
+                  },
+                  {
+                    "text": "<code>pos</code>",
+                    "link": "/reference/core/entities/Entity#pos"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/entities/GameState",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>map</code>",
+                    "link": "/reference/core/entities/GameState#map"
+                  },
+                  {
+                    "text": "<code>entities</code>",
+                    "link": "/reference/core/entities/GameState#entities"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/entities/entityById",
+            "members": []
+          },
+          {
+            "link": "/reference/core/entities/entitiesAt",
+            "members": []
+          },
+          {
+            "link": "/reference/core/entities/findEntity",
+            "members": []
+          },
+          {
+            "link": "/reference/core/entities/findEntities",
+            "members": []
+          },
+          {
+            "link": "/reference/core/entities/entitiesOfType",
+            "members": []
+          },
+          {
+            "link": "/reference/core/entities/addEntity",
+            "members": []
+          },
+          {
+            "link": "/reference/core/entities/removeEntity",
+            "members": []
+          }
+        ]
       },
       {
         "text": "Helpers",
-        "link": "/reference/core/helpers"
+        "link": "/reference/core/helpers",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>BFSOptions</code>",
+                "link": "/reference/core/helpers/BFSOptions"
+              },
+              {
+                "text": "<code>BFSResult</code>",
+                "link": "/reference/core/helpers/BFSResult"
+              }
+            ]
+          },
+          {
+            "text": "Types",
+            "items": [
+              {
+                "text": "<code>Direction</code>",
+                "link": "/reference/core/helpers/Direction"
+              },
+              {
+                "text": "<code>Grid</code>",
+                "link": "/reference/core/helpers/Grid"
+              }
+            ]
+          },
+          {
+            "text": "Constants",
+            "items": [
+              {
+                "text": "<code>DIRECTION_VECTOR</code>",
+                "link": "/reference/core/helpers#direction_vector"
+              },
+              {
+                "text": "<code>DIRECTIONS</code>",
+                "link": "/reference/core/helpers#directions"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>add</code>",
+                "link": "/reference/core/helpers/add"
+              },
+              {
+                "text": "<code>bfs</code>",
+                "link": "/reference/core/helpers/bfs"
+              },
+              {
+                "text": "<code>cellAt</code>",
+                "link": "/reference/core/helpers/cellAt"
+              },
+              {
+                "text": "<code>gridHeight</code>",
+                "link": "/reference/core/helpers/gridHeight"
+              },
+              {
+                "text": "<code>gridWidth</code>",
+                "link": "/reference/core/helpers/gridWidth"
+              },
+              {
+                "text": "<code>inBounds</code>",
+                "link": "/reference/core/helpers/inBounds"
+              },
+              {
+                "text": "<code>isWalkable</code>",
+                "link": "/reference/core/helpers/isWalkable"
+              },
+              {
+                "text": "<code>maskToPoints</code>",
+                "link": "/reference/core/helpers/maskToPoints"
+              },
+              {
+                "text": "<code>samePos</code>",
+                "link": "/reference/core/helpers/samePos"
+              },
+              {
+                "text": "<code>stepPos</code>",
+                "link": "/reference/core/helpers/stepPos"
+              },
+              {
+                "text": "<code>toVec</code>",
+                "link": "/reference/core/helpers/toVec"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/core/helpers/Direction",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/toVec",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/add",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/stepPos",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/samePos",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/Grid",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/gridHeight",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/gridWidth",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/cellAt",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/inBounds",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/isWalkable",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/maskToPoints",
+            "members": []
+          },
+          {
+            "link": "/reference/core/helpers/BFSOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>starts</code>",
+                    "link": "/reference/core/helpers/BFSOptions#starts"
+                  },
+                  {
+                    "text": "<code>neighbours</code>",
+                    "link": "/reference/core/helpers/BFSOptions#neighbours"
+                  },
+                  {
+                    "text": "<code>keyOf</code>",
+                    "link": "/reference/core/helpers/BFSOptions#keyof"
+                  },
+                  {
+                    "text": "<code>filter</code>",
+                    "link": "/reference/core/helpers/BFSOptions#filter"
+                  },
+                  {
+                    "text": "<code>earlyExit</code>",
+                    "link": "/reference/core/helpers/BFSOptions#earlyexit"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/helpers/BFSResult",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>found</code>",
+                    "link": "/reference/core/helpers/BFSResult#found"
+                  },
+                  {
+                    "text": "<code>visited</code>",
+                    "link": "/reference/core/helpers/BFSResult#visited"
+                  },
+                  {
+                    "text": "<code>path</code>",
+                    "link": "/reference/core/helpers/BFSResult#path"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/helpers/bfs",
+            "members": []
+          }
+        ]
       },
       {
         "text": "Rules and deltas",
-        "link": "/reference/core/rules"
+        "link": "/reference/core/rules",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>Delta</code>",
+                "link": "/reference/core/rules/Delta"
+              },
+              {
+                "text": "<code>PropertyChange</code>",
+                "link": "/reference/core/rules/PropertyChange"
+              },
+              {
+                "text": "<code>Rules</code>",
+                "link": "/reference/core/rules/Rules"
+              },
+              {
+                "text": "<code>TransitionDelta</code>",
+                "link": "/reference/core/rules/TransitionDelta"
+              },
+              {
+                "text": "<code>UpdateDelta</code>",
+                "link": "/reference/core/rules/UpdateDelta"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>defineRules</code>",
+                "link": "/reference/core/rules/defineRules"
+              },
+              {
+                "text": "<code>isTransitionDelta</code>",
+                "link": "/reference/core/rules/isTransitionDelta"
+              },
+              {
+                "text": "<code>isUpdateDelta</code>",
+                "link": "/reference/core/rules/isUpdateDelta"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/core/rules/Delta",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>type</code>",
+                    "link": "/reference/core/rules/Delta#type"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/rules/TransitionDelta",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>type</code>",
+                    "link": "/reference/core/rules/TransitionDelta#type"
+                  },
+                  {
+                    "text": "<code>id</code>",
+                    "link": "/reference/core/rules/TransitionDelta#id"
+                  },
+                  {
+                    "text": "<code>to</code>",
+                    "link": "/reference/core/rules/TransitionDelta#to"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/rules/isTransitionDelta",
+            "members": []
+          },
+          {
+            "link": "/reference/core/rules/PropertyChange",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>before</code>",
+                    "link": "/reference/core/rules/PropertyChange#before"
+                  },
+                  {
+                    "text": "<code>after</code>",
+                    "link": "/reference/core/rules/PropertyChange#after"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/rules/UpdateDelta",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>type</code>",
+                    "link": "/reference/core/rules/UpdateDelta#type"
+                  },
+                  {
+                    "text": "<code>id</code>",
+                    "link": "/reference/core/rules/UpdateDelta#id"
+                  },
+                  {
+                    "text": "<code>changes</code>",
+                    "link": "/reference/core/rules/UpdateDelta#changes"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/rules/isUpdateDelta",
+            "members": []
+          },
+          {
+            "link": "/reference/core/rules/Rules",
+            "members": [
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>step</code>",
+                    "link": "/reference/core/rules/Rules#step"
+                  },
+                  {
+                    "text": "<code>isSolved</code>",
+                    "link": "/reference/core/rules/Rules#issolved"
+                  },
+                  {
+                    "text": "<code>clone</code>",
+                    "link": "/reference/core/rules/Rules#clone"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/rules/defineRules",
+            "members": []
+          }
+        ]
       },
       {
         "text": "Sessions and transitions",
-        "link": "/reference/core/session"
+        "link": "/reference/core/session",
+        "items": [
+          {
+            "text": "Classes",
+            "items": [
+              {
+                "text": "<code>Session</code>",
+                "link": "/reference/core/session/Session"
+              }
+            ]
+          },
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>Transition</code>",
+                "link": "/reference/core/session/Transition"
+              }
+            ]
+          },
+          {
+            "text": "Types",
+            "items": [
+              {
+                "text": "<code>SessionHistory</code>",
+                "link": "/reference/core/session/SessionHistory"
+              },
+              {
+                "text": "<code>SessionStatus</code>",
+                "link": "/reference/core/session/SessionStatus"
+              },
+              {
+                "text": "<code>TransitionKind</code>",
+                "link": "/reference/core/session/TransitionKind"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>createSession</code>",
+                "link": "/reference/core/session/createSession"
+              },
+              {
+                "text": "<code>restoreSession</code>",
+                "link": "/reference/core/session/restoreSession"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/core/session/SessionStatus",
+            "members": []
+          },
+          {
+            "link": "/reference/core/session/TransitionKind",
+            "members": []
+          },
+          {
+            "link": "/reference/core/session/SessionHistory",
+            "members": []
+          },
+          {
+            "link": "/reference/core/session/Transition",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>kind</code>",
+                    "link": "/reference/core/session/Transition#kind"
+                  },
+                  {
+                    "text": "<code>action</code>",
+                    "link": "/reference/core/session/Transition#action"
+                  },
+                  {
+                    "text": "<code>before</code>",
+                    "link": "/reference/core/session/Transition#before"
+                  },
+                  {
+                    "text": "<code>after</code>",
+                    "link": "/reference/core/session/Transition#after"
+                  },
+                  {
+                    "text": "<code>deltas</code>",
+                    "link": "/reference/core/session/Transition#deltas"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/session/Session",
+            "members": [
+              {
+                "text": "Fields",
+                "items": [
+                  {
+                    "text": "<code>initial</code>",
+                    "link": "/reference/core/session/Session#initial"
+                  },
+                  {
+                    "text": "<code>state</code>",
+                    "link": "/reference/core/session/Session#state"
+                  },
+                  {
+                    "text": "<code>history</code>",
+                    "link": "/reference/core/session/Session#history"
+                  },
+                  {
+                    "text": "<code>status</code>",
+                    "link": "/reference/core/session/Session#status"
+                  },
+                  {
+                    "text": "<code>canUndo</code>",
+                    "link": "/reference/core/session/Session#canundo"
+                  },
+                  {
+                    "text": "<code>historyLength</code>",
+                    "link": "/reference/core/session/Session#historylength"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>constructor</code>",
+                    "link": "/reference/core/session/Session#constructor"
+                  },
+                  {
+                    "text": "<code>dispatch</code>",
+                    "link": "/reference/core/session/Session#dispatch"
+                  },
+                  {
+                    "text": "<code>undo</code>",
+                    "link": "/reference/core/session/Session#undo"
+                  },
+                  {
+                    "text": "<code>reset</code>",
+                    "link": "/reference/core/session/Session#reset"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/core/session/createSession",
+            "members": []
+          },
+          {
+            "link": "/reference/core/session/restoreSession",
+            "members": []
+          }
+        ]
       }
     ]
   },
@@ -25,39 +652,1324 @@
     "items": [
       {
         "text": "Animator",
-        "link": "/reference/pixi/animator"
+        "link": "/reference/pixi/animator",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>Animator</code>",
+                "link": "/reference/pixi/animator/Animator"
+              },
+              {
+                "text": "<code>AnimatorContext</code>",
+                "link": "/reference/pixi/animator/AnimatorContext"
+              },
+              {
+                "text": "<code>AnimatorTiming</code>",
+                "link": "/reference/pixi/animator/AnimatorTiming"
+              },
+              {
+                "text": "<code>DefaultAnimatorOptions</code>",
+                "link": "/reference/pixi/animator/DefaultAnimatorOptions"
+              },
+              {
+                "text": "<code>MotionContext</code>",
+                "link": "/reference/pixi/animator/MotionContext"
+              }
+            ]
+          },
+          {
+            "text": "Types",
+            "items": [
+              {
+                "text": "<code>AnimatorFactory</code>",
+                "link": "/reference/pixi/animator/AnimatorFactory"
+              },
+              {
+                "text": "<code>DefaultAnimatorFactory</code>",
+                "link": "/reference/pixi/animator/DefaultAnimatorFactory"
+              },
+              {
+                "text": "<code>Motion</code>",
+                "link": "/reference/pixi/animator/Motion"
+              }
+            ]
+          },
+          {
+            "text": "Constants",
+            "items": [
+              {
+                "text": "<code>DEFAULT_ANIMATOR_TIMING</code>",
+                "link": "/reference/pixi/animator#default_animator_timing"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>createDefaultAnimator</code>",
+                "link": "/reference/pixi/animator/createDefaultAnimator"
+              },
+              {
+                "text": "<code>despawnMotion</code>",
+                "link": "/reference/pixi/animator/despawnMotion"
+              },
+              {
+                "text": "<code>spawnMotion</code>",
+                "link": "/reference/pixi/animator/spawnMotion"
+              },
+              {
+                "text": "<code>transitionMotion</code>",
+                "link": "/reference/pixi/animator/transitionMotion"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/animator/AnimatorTiming",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>move</code>",
+                    "link": "/reference/pixi/animator/AnimatorTiming#move"
+                  },
+                  {
+                    "text": "<code>spawn</code>",
+                    "link": "/reference/pixi/animator/AnimatorTiming#spawn"
+                  },
+                  {
+                    "text": "<code>remove</code>",
+                    "link": "/reference/pixi/animator/AnimatorTiming#remove"
+                  },
+                  {
+                    "text": "<code>ease</code>",
+                    "link": "/reference/pixi/animator/AnimatorTiming#ease"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/animator/AnimatorContext",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>projection</code>",
+                    "link": "/reference/pixi/animator/AnimatorContext#projection"
+                  },
+                  {
+                    "text": "<code>shared</code>",
+                    "link": "/reference/pixi/animator/AnimatorContext#shared"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>entity</code>",
+                    "link": "/reference/pixi/animator/AnimatorContext#entity"
+                  },
+                  {
+                    "text": "<code>texture</code>",
+                    "link": "/reference/pixi/animator/AnimatorContext#texture"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/animator/Animator",
+            "members": [
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>play</code>",
+                    "link": "/reference/pixi/animator/Animator#play"
+                  },
+                  {
+                    "text": "<code>cancel</code>",
+                    "link": "/reference/pixi/animator/Animator#cancel"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/animator/AnimatorFactory",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/animator/MotionContext",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>timeline</code>",
+                    "link": "/reference/pixi/animator/MotionContext#timeline"
+                  },
+                  {
+                    "text": "<code>transition</code>",
+                    "link": "/reference/pixi/animator/MotionContext#transition"
+                  },
+                  {
+                    "text": "<code>projection</code>",
+                    "link": "/reference/pixi/animator/MotionContext#projection"
+                  },
+                  {
+                    "text": "<code>timing</code>",
+                    "link": "/reference/pixi/animator/MotionContext#timing"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>texture</code>",
+                    "link": "/reference/pixi/animator/MotionContext#texture"
+                  },
+                  {
+                    "text": "<code>entity</code>",
+                    "link": "/reference/pixi/animator/MotionContext#entity"
+                  },
+                  {
+                    "text": "<code>beforeEntity</code>",
+                    "link": "/reference/pixi/animator/MotionContext#beforeentity"
+                  },
+                  {
+                    "text": "<code>afterEntity</code>",
+                    "link": "/reference/pixi/animator/MotionContext#afterentity"
+                  },
+                  {
+                    "text": "<code>tweenProperty</code>",
+                    "link": "/reference/pixi/animator/MotionContext#tweenproperty"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/animator/Motion",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/animator/DefaultAnimatorOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>timing</code>",
+                    "link": "/reference/pixi/animator/DefaultAnimatorOptions#timing"
+                  },
+                  {
+                    "text": "<code>motions</code>",
+                    "link": "/reference/pixi/animator/DefaultAnimatorOptions#motions"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/animator/DefaultAnimatorFactory",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/animator/transitionMotion",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/animator/spawnMotion",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/animator/despawnMotion",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/animator/createDefaultAnimator",
+            "members": []
+          }
+        ]
       },
       {
         "text": "Game definition",
-        "link": "/reference/pixi/game"
+        "link": "/reference/pixi/game",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>Game</code>",
+                "link": "/reference/pixi/game/Game"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/game/Game",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>rules</code>",
+                    "link": "/reference/pixi/game/Game#rules"
+                  },
+                  {
+                    "text": "<code>presentation</code>",
+                    "link": "/reference/pixi/game/Game#presentation"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       {
         "text": "Input bindings",
-        "link": "/reference/pixi/input"
+        "link": "/reference/pixi/input",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>InputBindings</code>",
+                "link": "/reference/pixi/input/InputBindings"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/input/InputBindings",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>actions</code>",
+                    "link": "/reference/pixi/input/InputBindings#actions"
+                  },
+                  {
+                    "text": "<code>undo</code>",
+                    "link": "/reference/pixi/input/InputBindings#undo"
+                  },
+                  {
+                    "text": "<code>reset</code>",
+                    "link": "/reference/pixi/input/InputBindings#reset"
+                  },
+                  {
+                    "text": "<code>quit</code>",
+                    "link": "/reference/pixi/input/InputBindings#quit"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       {
         "text": "Layers",
-        "link": "/reference/pixi/layers"
+        "link": "/reference/pixi/layers",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>BoardLayerOptions</code>",
+                "link": "/reference/pixi/layers/BoardLayerOptions"
+              },
+              {
+                "text": "<code>CustomLayerDefinition</code>",
+                "link": "/reference/pixi/layers/CustomLayerDefinition"
+              },
+              {
+                "text": "<code>EntityLayerDefinition</code>",
+                "link": "/reference/pixi/layers/EntityLayerDefinition"
+              },
+              {
+                "text": "<code>EntityLayerOptions</code>",
+                "link": "/reference/pixi/layers/EntityLayerOptions"
+              },
+              {
+                "text": "<code>Layer</code>",
+                "link": "/reference/pixi/layers/Layer"
+              }
+            ]
+          },
+          {
+            "text": "Types",
+            "items": [
+              {
+                "text": "<code>LayerDefinition</code>",
+                "link": "/reference/pixi/layers/LayerDefinition"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>boardLayer</code>",
+                "link": "/reference/pixi/layers/boardLayer"
+              },
+              {
+                "text": "<code>entityLayer</code>",
+                "link": "/reference/pixi/layers/entityLayer"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/layers/Layer",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>root</code>",
+                    "link": "/reference/pixi/layers/Layer#root"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>update</code>",
+                    "link": "/reference/pixi/layers/Layer#update"
+                  },
+                  {
+                    "text": "<code>layout</code>",
+                    "link": "/reference/pixi/layers/Layer#layout"
+                  },
+                  {
+                    "text": "<code>destroy</code>",
+                    "link": "/reference/pixi/layers/Layer#destroy"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/layers/CustomLayerDefinition",
+            "members": [
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>create</code>",
+                    "link": "/reference/pixi/layers/CustomLayerDefinition#create"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/layers/EntityLayerOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>include</code>",
+                    "link": "/reference/pixi/layers/EntityLayerOptions#include"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/layers/EntityLayerDefinition",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>kind</code>",
+                    "link": "/reference/pixi/layers/EntityLayerDefinition#kind"
+                  },
+                  {
+                    "text": "<code>include</code>",
+                    "link": "/reference/pixi/layers/EntityLayerDefinition#include"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/layers/LayerDefinition",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/layers/BoardLayerOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>fill</code>",
+                    "link": "/reference/pixi/layers/BoardLayerOptions#fill"
+                  },
+                  {
+                    "text": "<code>gridColor</code>",
+                    "link": "/reference/pixi/layers/BoardLayerOptions#gridcolor"
+                  },
+                  {
+                    "text": "<code>gridAlpha</code>",
+                    "link": "/reference/pixi/layers/BoardLayerOptions#gridalpha"
+                  },
+                  {
+                    "text": "<code>gridWidth</code>",
+                    "link": "/reference/pixi/layers/BoardLayerOptions#gridwidth"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/layers/boardLayer",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/layers/entityLayer",
+            "members": []
+          }
+        ]
       },
       {
         "text": "play() and app handle",
-        "link": "/reference/pixi/play"
+        "link": "/reference/pixi/play",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>GameHandle</code>",
+                "link": "/reference/pixi/play/GameHandle"
+              },
+              {
+                "text": "<code>PlayOptions</code>",
+                "link": "/reference/pixi/play/PlayOptions"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>play</code>",
+                "link": "/reference/pixi/play/play"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/play/PlayOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>container</code>",
+                    "link": "/reference/pixi/play/PlayOptions#container"
+                  },
+                  {
+                    "text": "<code>resizeTo</code>",
+                    "link": "/reference/pixi/play/PlayOptions#resizeto"
+                  },
+                  {
+                    "text": "<code>viewport</code>",
+                    "link": "/reference/pixi/play/PlayOptions#viewport"
+                  },
+                  {
+                    "text": "<code>background</code>",
+                    "link": "/reference/pixi/play/PlayOptions#background"
+                  },
+                  {
+                    "text": "<code>onClosed</code>",
+                    "link": "/reference/pixi/play/PlayOptions#onclosed"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/play/GameHandle",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>app</code>",
+                    "link": "/reference/pixi/play/GameHandle#app"
+                  },
+                  {
+                    "text": "<code>session</code>",
+                    "link": "/reference/pixi/play/GameHandle#session"
+                  },
+                  {
+                    "text": "<code>runtime</code>",
+                    "link": "/reference/pixi/play/GameHandle#runtime"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>destroy</code>",
+                    "link": "/reference/pixi/play/GameHandle#destroy"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/play/play",
+            "members": []
+          }
+        ]
       },
       {
         "text": "Presentation",
-        "link": "/reference/pixi/presentation"
+        "link": "/reference/pixi/presentation",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>Presentation</code>",
+                "link": "/reference/pixi/presentation/Presentation"
+              },
+              {
+                "text": "<code>PresentationLifecycle</code>",
+                "link": "/reference/pixi/presentation/PresentationLifecycle"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/presentation/PresentationLifecycle",
+            "members": [
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>enter</code>",
+                    "link": "/reference/pixi/presentation/PresentationLifecycle#enter"
+                  },
+                  {
+                    "text": "<code>solved</code>",
+                    "link": "/reference/pixi/presentation/PresentationLifecycle#solved"
+                  },
+                  {
+                    "text": "<code>leave</code>",
+                    "link": "/reference/pixi/presentation/PresentationLifecycle#leave"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/presentation/Presentation",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>projection</code>",
+                    "link": "/reference/pixi/presentation/Presentation#projection"
+                  },
+                  {
+                    "text": "<code>entityVisuals</code>",
+                    "link": "/reference/pixi/presentation/Presentation#entityvisuals"
+                  },
+                  {
+                    "text": "<code>layers</code>",
+                    "link": "/reference/pixi/presentation/Presentation#layers"
+                  },
+                  {
+                    "text": "<code>animator</code>",
+                    "link": "/reference/pixi/presentation/Presentation#animator"
+                  },
+                  {
+                    "text": "<code>input</code>",
+                    "link": "/reference/pixi/presentation/Presentation#input"
+                  },
+                  {
+                    "text": "<code>lifecycle</code>",
+                    "link": "/reference/pixi/presentation/Presentation#lifecycle"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       {
         "text": "Projection",
-        "link": "/reference/pixi/projection"
+        "link": "/reference/pixi/projection",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>FitProjectionOptions</code>",
+                "link": "/reference/pixi/projection/FitProjectionOptions"
+              },
+              {
+                "text": "<code>FixedProjectionOptions</code>",
+                "link": "/reference/pixi/projection/FixedProjectionOptions"
+              },
+              {
+                "text": "<code>Projection</code>",
+                "link": "/reference/pixi/projection/Projection"
+              },
+              {
+                "text": "<code>ProjectionLayout</code>",
+                "link": "/reference/pixi/projection/ProjectionLayout"
+              }
+            ]
+          },
+          {
+            "text": "Types",
+            "items": [
+              {
+                "text": "<code>ProjectionFactory</code>",
+                "link": "/reference/pixi/projection/ProjectionFactory"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>cellCenter</code>",
+                "link": "/reference/pixi/projection/cellCenter"
+              },
+              {
+                "text": "<code>cellRect</code>",
+                "link": "/reference/pixi/projection/cellRect"
+              },
+              {
+                "text": "<code>createProjection</code>",
+                "link": "/reference/pixi/projection/createProjection"
+              },
+              {
+                "text": "<code>fitProjection</code>",
+                "link": "/reference/pixi/projection/fitProjection"
+              },
+              {
+                "text": "<code>fixedProjection</code>",
+                "link": "/reference/pixi/projection/fixedProjection"
+              },
+              {
+                "text": "<code>reflectProjection</code>",
+                "link": "/reference/pixi/projection/reflectProjection"
+              },
+              {
+                "text": "<code>scaleProjection</code>",
+                "link": "/reference/pixi/projection/scaleProjection"
+              },
+              {
+                "text": "<code>translateProjection</code>",
+                "link": "/reference/pixi/projection/translateProjection"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/projection/ProjectionLayout",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>viewport</code>",
+                    "link": "/reference/pixi/projection/ProjectionLayout#viewport"
+                  },
+                  {
+                    "text": "<code>columns</code>",
+                    "link": "/reference/pixi/projection/ProjectionLayout#columns"
+                  },
+                  {
+                    "text": "<code>rows</code>",
+                    "link": "/reference/pixi/projection/ProjectionLayout#rows"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/projection/Projection",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>origin</code>",
+                    "link": "/reference/pixi/projection/Projection#origin"
+                  },
+                  {
+                    "text": "<code>scaleX</code>",
+                    "link": "/reference/pixi/projection/Projection#scalex"
+                  },
+                  {
+                    "text": "<code>scaleY</code>",
+                    "link": "/reference/pixi/projection/Projection#scaley"
+                  },
+                  {
+                    "text": "<code>cellWidth</code>",
+                    "link": "/reference/pixi/projection/Projection#cellwidth"
+                  },
+                  {
+                    "text": "<code>cellHeight</code>",
+                    "link": "/reference/pixi/projection/Projection#cellheight"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/projection/createProjection",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/projection/ProjectionFactory",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/projection/FitProjectionOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>padding</code>",
+                    "link": "/reference/pixi/projection/FitProjectionOptions#padding"
+                  },
+                  {
+                    "text": "<code>maxCellSize</code>",
+                    "link": "/reference/pixi/projection/FitProjectionOptions#maxcellsize"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/projection/FixedProjectionOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>cellSize</code>",
+                    "link": "/reference/pixi/projection/FixedProjectionOptions#cellsize"
+                  },
+                  {
+                    "text": "<code>x</code>",
+                    "link": "/reference/pixi/projection/FixedProjectionOptions#x"
+                  },
+                  {
+                    "text": "<code>y</code>",
+                    "link": "/reference/pixi/projection/FixedProjectionOptions#y"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/projection/cellRect",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/projection/cellCenter",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/projection/fitProjection",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/projection/fixedProjection",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/projection/translateProjection",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/projection/scaleProjection",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/projection/reflectProjection",
+            "members": []
+          }
+        ]
       },
       {
         "text": "GameRuntime",
-        "link": "/reference/pixi/runtime"
+        "link": "/reference/pixi/runtime",
+        "items": [
+          {
+            "text": "Classes",
+            "items": [
+              {
+                "text": "<code>GameRuntime</code>",
+                "link": "/reference/pixi/runtime/GameRuntime"
+              }
+            ]
+          },
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>GameContext</code>",
+                "link": "/reference/pixi/runtime/GameContext"
+              },
+              {
+                "text": "<code>GameHooks</code>",
+                "link": "/reference/pixi/runtime/GameHooks"
+              },
+              {
+                "text": "<code>GameRuntimeOptions</code>",
+                "link": "/reference/pixi/runtime/GameRuntimeOptions"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/runtime/GameContext",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>session</code>",
+                    "link": "/reference/pixi/runtime/GameContext#session"
+                  },
+                  {
+                    "text": "<code>runtime</code>",
+                    "link": "/reference/pixi/runtime/GameContext#runtime"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/runtime/GameHooks",
+            "members": [
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>start</code>",
+                    "link": "/reference/pixi/runtime/GameHooks#start"
+                  },
+                  {
+                    "text": "<code>transition</code>",
+                    "link": "/reference/pixi/runtime/GameHooks#transition"
+                  },
+                  {
+                    "text": "<code>solved</code>",
+                    "link": "/reference/pixi/runtime/GameHooks#solved"
+                  },
+                  {
+                    "text": "<code>quit</code>",
+                    "link": "/reference/pixi/runtime/GameHooks#quit"
+                  },
+                  {
+                    "text": "<code>closed</code>",
+                    "link": "/reference/pixi/runtime/GameHooks#closed"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/runtime/GameRuntimeOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>game</code>",
+                    "link": "/reference/pixi/runtime/GameRuntimeOptions#game"
+                  },
+                  {
+                    "text": "<code>initialState</code>",
+                    "link": "/reference/pixi/runtime/GameRuntimeOptions#initialstate"
+                  },
+                  {
+                    "text": "<code>history</code>",
+                    "link": "/reference/pixi/runtime/GameRuntimeOptions#history"
+                  },
+                  {
+                    "text": "<code>stage</code>",
+                    "link": "/reference/pixi/runtime/GameRuntimeOptions#stage"
+                  },
+                  {
+                    "text": "<code>viewport</code>",
+                    "link": "/reference/pixi/runtime/GameRuntimeOptions#viewport"
+                  },
+                  {
+                    "text": "<code>hooks</code>",
+                    "link": "/reference/pixi/runtime/GameRuntimeOptions#hooks"
+                  },
+                  {
+                    "text": "<code>keyboard</code>",
+                    "link": "/reference/pixi/runtime/GameRuntimeOptions#keyboard"
+                  },
+                  {
+                    "text": "<code>keyboardTarget</code>",
+                    "link": "/reference/pixi/runtime/GameRuntimeOptions#keyboardtarget"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/runtime/GameRuntime",
+            "members": [
+              {
+                "text": "Fields",
+                "items": [
+                  {
+                    "text": "<code>session</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#session"
+                  },
+                  {
+                    "text": "<code>state</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#state"
+                  },
+                  {
+                    "text": "<code>status</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#status"
+                  },
+                  {
+                    "text": "<code>inputEnabled</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#inputenabled"
+                  },
+                  {
+                    "text": "<code>currentViewport</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#currentviewport"
+                  },
+                  {
+                    "text": "<code>projection</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#projection"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>constructor</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#constructor"
+                  },
+                  {
+                    "text": "<code>entity</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#entity"
+                  },
+                  {
+                    "text": "<code>dispatch</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#dispatch"
+                  },
+                  {
+                    "text": "<code>undo</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#undo"
+                  },
+                  {
+                    "text": "<code>reset</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#reset"
+                  },
+                  {
+                    "text": "<code>setViewport</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#setviewport"
+                  },
+                  {
+                    "text": "<code>mount</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#mount"
+                  },
+                  {
+                    "text": "<code>quit</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#quit"
+                  },
+                  {
+                    "text": "<code>unmount</code>",
+                    "link": "/reference/pixi/runtime/GameRuntime#unmount"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       {
         "text": "Entity visuals",
-        "link": "/reference/pixi/visual"
+        "link": "/reference/pixi/visual",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>EntityHandle</code>",
+                "link": "/reference/pixi/visual/EntityHandle"
+              },
+              {
+                "text": "<code>EntityVisual</code>",
+                "link": "/reference/pixi/visual/EntityVisual"
+              },
+              {
+                "text": "<code>SpriteVisualSpec</code>",
+                "link": "/reference/pixi/visual/SpriteVisualSpec"
+              },
+              {
+                "text": "<code>VisualContext</code>",
+                "link": "/reference/pixi/visual/VisualContext"
+              },
+              {
+                "text": "<code>VisualPropertyBinding</code>",
+                "link": "/reference/pixi/visual/VisualPropertyBinding"
+              }
+            ]
+          },
+          {
+            "text": "Types",
+            "items": [
+              {
+                "text": "<code>EntityVisualDefinition</code>",
+                "link": "/reference/pixi/visual/EntityVisualDefinition"
+              },
+              {
+                "text": "<code>EntityVisualFactory</code>",
+                "link": "/reference/pixi/visual/EntityVisualFactory"
+              },
+              {
+                "text": "<code>EntityVisuals</code>",
+                "link": "/reference/pixi/visual#entityvisuals"
+              },
+              {
+                "text": "<code>TextureRef</code>",
+                "link": "/reference/pixi/visual/TextureRef"
+              },
+              {
+                "text": "<code>ValueOr</code>",
+                "link": "/reference/pixi/visual/ValueOr"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>visualContent</code>",
+                "link": "/reference/pixi/visual/visualContent"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/pixi/visual/TextureRef",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/visual/ValueOr",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/visual/VisualPropertyBinding",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>target</code>",
+                    "link": "/reference/pixi/visual/VisualPropertyBinding#target"
+                  },
+                  {
+                    "text": "<code>property</code>",
+                    "link": "/reference/pixi/visual/VisualPropertyBinding#property"
+                  },
+                  {
+                    "text": "<code>map</code>",
+                    "link": "/reference/pixi/visual/VisualPropertyBinding#map"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/visual/EntityHandle",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>id</code>",
+                    "link": "/reference/pixi/visual/EntityHandle#id"
+                  },
+                  {
+                    "text": "<code>host</code>",
+                    "link": "/reference/pixi/visual/EntityHandle#host"
+                  },
+                  {
+                    "text": "<code>visual</code>",
+                    "link": "/reference/pixi/visual/EntityHandle#visual"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/visual/EntityVisual",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>root</code>",
+                    "link": "/reference/pixi/visual/EntityVisual#root"
+                  },
+                  {
+                    "text": "<code>content</code>",
+                    "link": "/reference/pixi/visual/EntityVisual#content"
+                  },
+                  {
+                    "text": "<code>tween</code>",
+                    "link": "/reference/pixi/visual/EntityVisual#tween"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>update</code>",
+                    "link": "/reference/pixi/visual/EntityVisual#update"
+                  },
+                  {
+                    "text": "<code>layout</code>",
+                    "link": "/reference/pixi/visual/EntityVisual#layout"
+                  },
+                  {
+                    "text": "<code>order</code>",
+                    "link": "/reference/pixi/visual/EntityVisual#order"
+                  },
+                  {
+                    "text": "<code>destroy</code>",
+                    "link": "/reference/pixi/visual/EntityVisual#destroy"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/visual/EntityVisualFactory",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/visual/SpriteVisualSpec",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>texture</code>",
+                    "link": "/reference/pixi/visual/SpriteVisualSpec#texture"
+                  },
+                  {
+                    "text": "<code>size</code>",
+                    "link": "/reference/pixi/visual/SpriteVisualSpec#size"
+                  },
+                  {
+                    "text": "<code>anchor</code>",
+                    "link": "/reference/pixi/visual/SpriteVisualSpec#anchor"
+                  },
+                  {
+                    "text": "<code>offset</code>",
+                    "link": "/reference/pixi/visual/SpriteVisualSpec#offset"
+                  },
+                  {
+                    "text": "<code>alpha</code>",
+                    "link": "/reference/pixi/visual/SpriteVisualSpec#alpha"
+                  },
+                  {
+                    "text": "<code>tint</code>",
+                    "link": "/reference/pixi/visual/SpriteVisualSpec#tint"
+                  },
+                  {
+                    "text": "<code>visible</code>",
+                    "link": "/reference/pixi/visual/SpriteVisualSpec#visible"
+                  },
+                  {
+                    "text": "<code>order</code>",
+                    "link": "/reference/pixi/visual/SpriteVisualSpec#order"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/visual/VisualContext",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>projection</code>",
+                    "link": "/reference/pixi/visual/VisualContext#projection"
+                  },
+                  {
+                    "text": "<code>state</code>",
+                    "link": "/reference/pixi/visual/VisualContext#state"
+                  },
+                  {
+                    "text": "<code>shared</code>",
+                    "link": "/reference/pixi/visual/VisualContext#shared"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>texture</code>",
+                    "link": "/reference/pixi/visual/VisualContext#texture"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/pixi/visual/EntityVisualDefinition",
+            "members": []
+          },
+          {
+            "link": "/reference/pixi/visual/visualContent",
+            "members": []
+          }
+        ]
       }
     ]
   },
@@ -66,7 +1978,144 @@
     "items": [
       {
         "text": "Level workbench",
-        "link": "/reference/editor/workbench"
+        "link": "/reference/editor/workbench",
+        "items": [
+          {
+            "text": "Interfaces",
+            "items": [
+              {
+                "text": "<code>LevelFormat</code>",
+                "link": "/reference/editor/workbench/LevelFormat"
+              },
+              {
+                "text": "<code>WorkbenchHandle</code>",
+                "link": "/reference/editor/workbench/WorkbenchHandle"
+              },
+              {
+                "text": "<code>WorkbenchOptions</code>",
+                "link": "/reference/editor/workbench/WorkbenchOptions"
+              }
+            ]
+          },
+          {
+            "text": "Functions",
+            "items": [
+              {
+                "text": "<code>mountWorkbench</code>",
+                "link": "/reference/editor/workbench/mountWorkbench"
+              }
+            ]
+          }
+        ],
+        "pages": [
+          {
+            "link": "/reference/editor/workbench/LevelFormat",
+            "members": [
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>parse</code>",
+                    "link": "/reference/editor/workbench/LevelFormat#parse"
+                  },
+                  {
+                    "text": "<code>stringify</code>",
+                    "link": "/reference/editor/workbench/LevelFormat#stringify"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/editor/workbench/WorkbenchOptions",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>game</code>",
+                    "link": "/reference/editor/workbench/WorkbenchOptions#game"
+                  },
+                  {
+                    "text": "<code>format</code>",
+                    "link": "/reference/editor/workbench/WorkbenchOptions#format"
+                  },
+                  {
+                    "text": "<code>initialText</code>",
+                    "link": "/reference/editor/workbench/WorkbenchOptions#initialtext"
+                  },
+                  {
+                    "text": "<code>language</code>",
+                    "link": "/reference/editor/workbench/WorkbenchOptions#language"
+                  },
+                  {
+                    "text": "<code>extensions</code>",
+                    "link": "/reference/editor/workbench/WorkbenchOptions#extensions"
+                  },
+                  {
+                    "text": "<code>storageKey</code>",
+                    "link": "/reference/editor/workbench/WorkbenchOptions#storagekey"
+                  },
+                  {
+                    "text": "<code>container</code>",
+                    "link": "/reference/editor/workbench/WorkbenchOptions#container"
+                  },
+                  {
+                    "text": "<code>keyboard</code>",
+                    "link": "/reference/editor/workbench/WorkbenchOptions#keyboard"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/editor/workbench/WorkbenchHandle",
+            "members": [
+              {
+                "text": "Properties",
+                "items": [
+                  {
+                    "text": "<code>element</code>",
+                    "link": "/reference/editor/workbench/WorkbenchHandle#element"
+                  },
+                  {
+                    "text": "<code>editor</code>",
+                    "link": "/reference/editor/workbench/WorkbenchHandle#editor"
+                  }
+                ]
+              },
+              {
+                "text": "Methods",
+                "items": [
+                  {
+                    "text": "<code>getText</code>",
+                    "link": "/reference/editor/workbench/WorkbenchHandle#gettext"
+                  },
+                  {
+                    "text": "<code>setText</code>",
+                    "link": "/reference/editor/workbench/WorkbenchHandle#settext"
+                  },
+                  {
+                    "text": "<code>run</code>",
+                    "link": "/reference/editor/workbench/WorkbenchHandle#run"
+                  },
+                  {
+                    "text": "<code>destroy</code>",
+                    "link": "/reference/editor/workbench/WorkbenchHandle#destroy"
+                  },
+                  {
+                    "text": "<code>focus</code>",
+                    "link": "/reference/editor/workbench/WorkbenchHandle#focus"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "link": "/reference/editor/workbench/mountWorkbench",
+            "members": []
+          }
+        ]
       }
     ]
   }

@@ -1,4 +1,5 @@
 import { Assets, Container, Texture } from "pixi.js";
+import type { RectangleLike } from "pixi.js";
 import {
   createSession,
   gridHeight,
@@ -25,25 +26,24 @@ import {
   type Layer,
   type LayerDefinition,
 } from "./layers";
-import {
-  cellRect,
-  fitProjection,
-  type Projection,
-  type ProjectionFactory,
-  type Rect,
-} from "./projection";
+import { cellRect, fitProjection, type Projection, type ProjectionFactory } from "./projection";
 import type { Presentation } from "./presentation";
 import {
   createEntityVisual,
   type EntityHandle,
+  type EntityVisualDefinition,
   type TextureRef,
   type VisualContext,
 } from "./visual";
 
-/** A value returned synchronously or through a promise. */
-export type Awaitable<T> = T | Promise<T>;
-
-/** Session and runtime passed to runtime hooks and presentation lifecycle callbacks. */
+/**
+ * Live session and runtime supplied to lifecycle callbacks.
+ *
+ * Use the session to inspect current state and completion status; use the
+ * runtime for controls, projection data, and entity handles. Do not retain
+ * mutable state objects across turns—read the current snapshot from the
+ * session when the callback runs.
+ */
 export interface GameContext<S extends GameState, A> {
   /** The runtime's session; read current state and completion status from it. */
   session: Session<S, A>;
@@ -52,10 +52,9 @@ export interface GameContext<S extends GameState, A> {
 }
 
 /**
- * Host lifecycle callbacks. Pass them on `GameRuntimeOptions` or
- * `PlayOptions`. Each hook is optional, may be synchronous or asynchronous,
- * and is awaited by the runtime. Errors are logged as
- * `rigidity: <name> hook failed` without aborting later stages.
+ * Host callbacks for game start, transitions, solved state, and teardown.
+ * Pass them on `GameRuntimeOptions` or `PlayOptions`. Each hook is optional
+ * and may return a promise; the runtime waits for it before continuing.
  *
  * Ordering: `start` runs after mount and presentation `enter`, before input is
  * enabled; `transition` runs after animation and cleanup for every accepted
@@ -70,11 +69,24 @@ export interface GameContext<S extends GameState, A> {
  * delay scene destruction, and `closed` delays the close promise. A superseded
  * pipeline ignores its later stages, but a hook promise already running is not
  * aborted and may still perform side effects after its await. Use
- * `PresentationLifecycle` for board visuals shared with the workbench and
- * `GameHooks` for host HUD, audio, analytics, persistence, and navigation.
+ * {@link PresentationLifecycle} for board visuals shared with the workbench
+ * and {@link GameHooks} for host HUD, audio, analytics, persistence, and
+ * navigation.
+ *
+ * @see GameRuntimeOptions
+ * @see Presentation
+ * @see GameContext
+ * @see PresentationLifecycle
  *
  * @example
+ * import type { Direction, GameState, Session } from "rigidity/core";
  * import type { GameHooks } from "rigidity/pixi";
+ *
+ * interface MyState extends GameState { map: boolean[][]; entities: []; }
+ * type MyAction = Direction;
+ * declare const statusEl: HTMLElement;
+ * declare function updateHud(session: Session<MyState, MyAction>): void;
+ * declare function unlockNextLevel(): void;
  *
  * const hooks: GameHooks<MyState, MyAction> = {
  *   start() {
@@ -94,15 +106,15 @@ export interface GameContext<S extends GameState, A> {
  */
 export interface GameHooks<S extends GameState, A> {
   /** Runs after the scene is mounted and presentation `enter` finishes, before input is enabled; an async hook delays readiness and actions dispatched inside it return `null`. */
-  start?(ctx: GameContext<S, A>): Awaitable<void>;
+  start?(ctx: GameContext<S, A>): void | Promise<void>;
   /** Runs after every accepted step, undo, or reset has finished animating and cleanup, before any solved presentation; actions remain locked until it settles. */
-  transition?(transition: Transition<S, A>, ctx: GameContext<S, A>): Awaitable<void>;
+  transition?(transition: Transition<S, A>, ctx: GameContext<S, A>): void | Promise<void>;
   /** Runs after a solved `step` transition's `hooks.transition` and presentation `lifecycle.solved` finish; does not fire for undo or reset. */
-  solved?(transition: Transition<S, A>, ctx: GameContext<S, A>): Awaitable<void>;
+  solved?(transition: Transition<S, A>, ctx: GameContext<S, A>): void | Promise<void>;
   /** Runs when `quit()` begins, after active animation is cancelled and before teardown; runs concurrently with presentation `leave`. */
-  quit?(ctx: GameContext<S, A>): Awaitable<void>;
+  quit?(ctx: GameContext<S, A>): void | Promise<void>;
   /** Runs after input is detached, the scene visuals and layers are destroyed, and the root is removed; runs for both `quit()` and `unmount()`. */
-  closed?(ctx: GameContext<S, A>): Awaitable<void>;
+  closed?(ctx: GameContext<S, A>): void | Promise<void>;
 }
 
 /**
@@ -112,12 +124,15 @@ export interface GameHooks<S extends GameState, A> {
  * untouched; `viewport` is copied and can be changed later with
  * `setViewport()`.
  *
- * Supply either a fresh `initialState` or a saved `history` from initial to
+ * Supply either a fresh `initialState` or a saved {@link SessionHistory} from initial to
  * current. When `history` is supplied, the runtime builds its session with
  * `restoreSession(game.rules, history)` and ignores `initialState`, preserving
  * the saved current state, undo stack, and recomputed solved status. Session
  * creation runs in the constructor and throws before `mount()` if `history` is
  * empty or `rules.clone`/`rules.isSolved` fails.
+ *
+ * @see GameRuntimeOptions.initialState
+ * @see restoreSession
  */
 export interface GameRuntimeOptions<S extends GameState, A> {
   /** Game definition supplying rules, presentation, and presentation defaults. */
@@ -125,17 +140,20 @@ export interface GameRuntimeOptions<S extends GameState, A> {
   /** State used to create a fresh session when `history` is omitted; cloned by the session and ignored when `history` is supplied. */
   initialState: S;
   /**
-   * Saved session history from initial to current. When supplied, the
+   * Saved {@link SessionHistory} from initial to current. When supplied, the
    * constructor restores its session with `restoreSession(game.rules, history)`
    * instead of creating one from `initialState`, preserving the current state,
    * undo stack, and recomputed status.
+   *
+   * @see GameRuntimeOptions.initialState
+   * @see restoreSession
    */
   history?: SessionHistory<S>;
   /** Host Pixi container the scene root is added to; unrelated children and application size are left untouched. */
   stage: Container;
   /** Initial board area in stage-local pixels used by the projection; copied by the runtime and updated through `setViewport`. */
-  viewport: Rect;
-  /** Optional runtime lifecycle callbacks; no hooks run when omitted. */
+  viewport: RectangleLike;
+  /** Optional runtime lifecycle callbacks; no hooks run when omitted. @see GameHooks */
   hooks?: GameHooks<S, A>;
   /** Attach the runtime's `keydown` listener on mount. Defaults to true. */
   keyboard?: boolean;
@@ -172,14 +190,15 @@ function isEntityLayerDefinition<S extends GameState, A>(
 }
 
 /**
- * Connects one `Game<S, A>` to a host Pixi stage for one level. Owns the
- * session, projection, ordered layer stack, custom layers, entity hosts and
- * visuals, animator, keyboard listener, generation-based interruption, and
- * presentation lifecycle and hooks. It does not own the Pixi `Application`,
- * stage lifecycle, background, HUD, or resize observation; the host updates
- * the viewport with `setViewport()`.
+ * Runs one level on a host-owned Pixi stage. A `GameRuntime` joins a game's
+ * rules and presentation to a session, then keeps the displayed scene in sync
+ * with each accepted step, undo, or reset. The host owns the Pixi
+ * `Application`, background, HUD, and resizing; update the board area with
+ * `setViewport()` when the host layout changes.
  *
- * **Lifecycle.** Construct one runtime per level with `new GameRuntime(...)`;
+ * ## Running a level
+ *
+ * Construct one runtime per level with `new GameRuntime(...)`;
  * the session is created or restored synchronously in the constructor and the
  * stage is not touched until `mount()`. `mount()` builds layers and visuals,
  * computes the projection, adds the scene root to the stage, attaches
@@ -191,34 +210,41 @@ function isEntityLayerDefinition<S extends GameState, A>(
  * for a solved `step` transition await `presentation.lifecycle.solved` then
  * `hooks.solved`. Observe completion through hooks or `inputEnabled`.
  *
- * **Control gating.** `inputEnabled` is true only while mounted, past
- * `enter`/`start`, idle, not closing, and unsolved; `dispatch` returns `null`
- * otherwise and keyboard action keys do nothing. Undo, reset, and quit remain
- * available while mounted and not closing, including during animation.
- * Starting undo or reset while busy cancels the current animation, increments
- * the generation so the superseded pipeline skips remaining cleanup and
- * hooks, and starts the new transition immediately. A pending async hook
- * promise is not forcibly aborted, so side effects after its await may still
- * occur. A `play` promise from an animator that never settles keeps actions
- * locked indefinitely.
+ * ## Interrupting and closing
  *
- * **Teardown.** `quit()` is the player-facing path: it cancels animation,
- * runs `hooks.quit` and presentation `lifecycle.leave` concurrently, destroys
+ * `inputEnabled` is true only after mount hooks finish, while the runtime is
+ * idle, open, and unsolved. Otherwise `dispatch` returns `null` and keyboard
+ * action keys do nothing. Undo, reset, and quit remain
+ * available while mounted and not closing, including during animation.
+ * Starting undo or reset during animation cancels that animation and starts
+ * the new transition. An asynchronous hook that has already started is not
+ * forcibly aborted. An animator must settle its `play` promise after either
+ * finishing or cancellation, or game actions remain locked.
+ *
+ * `quit()` is the player-facing path: it cancels animation, runs `hooks.quit`
+ * and presentation `lifecycle.leave` concurrently, destroys
  * the scene, then runs `hooks.closed`. `unmount()` skips `hooks.quit` and runs
  * `leave`, destroys the scene, then runs `closed`. Both are idempotent and
- * share the close promise; neither destroys the host stage or application.
- * Hooks and lifecycle errors are caught and logged so teardown and later
- * stages still run.
+ * share the close promise; neither destroys the host stage or application. A
+ * callback failure does not prevent later teardown stages from running.
  *
- * Construct one `GameRuntime` per level when the host already owns a Pixi
- * application, or use `play()` to create a standalone application and runtime
- * together.
+ * Use `GameRuntime` when the host already owns a Pixi application; use
+ * `play()` to create an application and runtime together.
  *
  * @see play
  * @see GameHooks
  * @see PresentationLifecycle
  * @example
+ * import type { Application } from "pixi.js";
+ * import type { Direction, GameState, SessionHistory } from "rigidity/core";
  * import { GameRuntime } from "rigidity/pixi";
+ *
+ * interface MyState extends GameState { map: boolean[][]; entities: []; }
+ * type MyAction = Direction;
+ * declare const myGame: Game<MyState, MyAction>;
+ * declare const initialState: MyState;
+ * declare const history: SessionHistory<MyState>;
+ * declare const app: Application;
  *
  * const runtime = new GameRuntime<MyState, MyAction>({
  *   game: myGame,
@@ -241,6 +267,9 @@ function isEntityLayerDefinition<S extends GameState, A>(
  *
  * @example
  * // Restore a level with its undo stack from a saved history:
+ * declare const myGame: Game<MyState, MyAction>;
+ * declare const history: SessionHistory<MyState>;
+ * declare const app: Application;
  * const restored = new GameRuntime<MyState, MyAction>({
  *   game: myGame,
  *   initialState: history[0],
@@ -272,7 +301,7 @@ export class GameRuntime<S extends GameState, A> {
   private currentProjection!: Projection;
   private columns = 0;
   private rows = 0;
-  private viewport: Rect;
+  private viewport: RectangleLike;
   private animator: Animator<S, A> | null = null;
 
   private sceneBuilt = false;
@@ -324,7 +353,7 @@ export class GameRuntime<S extends GameState, A> {
   }
 
   /** Viewport rectangle currently used to compute the projection. Treat the returned object as read-only. */
-  get currentViewport(): Readonly<Rect> {
+  get currentViewport(): Readonly<RectangleLike> {
     return this.viewport;
   }
 
@@ -455,11 +484,12 @@ export class GameRuntime<S extends GameState, A> {
     layer: RuntimeEntityLayer<S>,
     stateIndex: number,
   ): HostEntry<S, A> {
-    const visual = createEntityVisual(
-      this.presentation.entityVisuals?.[entity.type],
-      this.visualContext,
-      entity,
-    );
+    // EntityVisuals preserves the type-key/entity-subtype relationship for
+    // callers. At runtime the reconciler has only the base Entity shape, so
+    // narrowing the selected definition happens at this dispatch boundary.
+    const visualDefinitions = this.presentation.entityVisuals as
+      Record<string, EntityVisualDefinition<S, A, Entity>> | undefined;
+    const visual = createEntityVisual(visualDefinitions?.[entity.type], this.visualContext, entity);
     const host = new Container();
     host.addChild(visual.root);
     const rect = cellRect(this.currentProjection, entity.pos.x, entity.pos.y);
@@ -560,7 +590,7 @@ export class GameRuntime<S extends GameState, A> {
     this.animator?.cancel?.();
   }
 
-  private async runHook(name: string, hook: () => Awaitable<void> | undefined): Promise<void> {
+  private async runHook(name: string, hook: () => void | Promise<void> | undefined): Promise<void> {
     try {
       await hook();
     } catch (error) {
@@ -570,7 +600,7 @@ export class GameRuntime<S extends GameState, A> {
 
   private async runLifecycle(
     name: string,
-    callback: () => Awaitable<void> | undefined,
+    callback: () => void | Promise<void> | undefined,
   ): Promise<void> {
     try {
       await callback();
@@ -750,7 +780,7 @@ export class GameRuntime<S extends GameState, A> {
    * a transition animation is running, it is cancelled; the pending transition
    * still proceeds to cleanup and hooks.
    */
-  setViewport(viewport: Rect): void {
+  setViewport(viewport: RectangleLike): void {
     this.viewport = { ...viewport };
     if (!this.sceneBuilt) return;
     if (this.busy) this.cancelAnimation();

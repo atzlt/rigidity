@@ -1,49 +1,108 @@
 # 7. Entity visuals and bindings
 
-Entity visuals are where logical entities meet Pixi display objects. Rigidity never invents entity art: a game maps each entity `type` to a sprite spec or a custom `EntityVisual` factory. Both forms share the same runtime host wrapper, lifecycle, and tween bindings.
+Entity visuals connect logical entities to Pixi display objects. Put a visual definition under an entity `type` in `Presentation.entityVisuals`. A definition is either a `SpriteVisualSpec` for one sprite or an `EntityVisualFactory` function for a custom display tree. The runtime creates an `EntityVisual` from the definition and mounts its `root` inside a host container it owns.
 
-## Two kinds of visual definitions
+## Choose a visual definition
 
-`Presentation.entityVisuals` is a map from entity type to `EntityVisualDefinition<S, A>`:
+Use a sprite spec when its options describe the whole visual. Use a factory function when you need to create multiple Pixi objects, draw custom geometry, or attach pointer listeners. The factory returns an `EntityVisual` describing the objects it created and optional layout, animation, and cleanup behavior.
 
 ```ts
-interface EntityVisual<S extends GameState, A> {
-  readonly root: Container;
-  readonly content?: Container;
-  update?(entity: Entity, state: S, transition?: Transition<S, A>): void;
-  layout?(projection: Projection): void;
-  order?(entity: Entity, state: S): number;
-  tween?: Record<string, VisualPropertyBinding>;
-  destroy?(): void;
-}
+import type { Entity, GameState } from "rigidity/core";
+import type { EntityVisuals } from "rigidity/pixi";
 
-type EntityVisualDefinition<S, A> =
-  EntityVisualFactory<S, A> | EntityVisualCreator<S, A> | SpriteVisualSpec<S>;
+interface BoxEntity extends Entity {
+  type: "box";
+  opacity: number;
+  locked: boolean;
+}
+interface PlayerEntity extends Entity {
+  type: "player";
+}
+interface DoorEntity extends Entity {
+  type: "door";
+  open: boolean;
+}
+interface SwitchEntity extends Entity {
+  type: "switch";
+  glow: number;
+}
+interface MyState extends GameState {
+  map: boolean[][];
+  entities: (PlayerEntity | BoxEntity | DoorEntity | SwitchEntity)[];
+  showsDoors: boolean;
+}
+type MyAction = "left" | "right";
 ```
 
-- A **sprite spec** is data: texture, size, anchor, offset, alpha, tint, visibility, and order, each a literal or a function of `(entity, state)`. It is the fastest way to draw image entities.
-- A **custom factory** is a function `(ctx, entity) => EntityVisual` or an object with `create(ctx, entity)`. Use it for custom drawing, multiple children, pointer handling, or state-dependent geometry.
-- If an entity type has no definition, the runtime mounts an empty visual in the entity host. Nothing is drawn; there is no placeholder fallback.
+`EntityVisuals<S, A>` has one optional entry for each entity `type`. Declare `entities` as a union of entity interfaces with literal `type` fields. For example, the `box` entry receives a `BoxEntity`, and the `player` entry receives a `PlayerEntity`.
 
-## Sprite specs
+For custom Pixi drawings, put a factory function under the matching entity type. The function receives `ctx`, the runtime's visual context, and `entity`, the entity being drawn. It returns an `EntityVisual` whose `root` contains the drawing. Put geometry that depends on cell size in `layout(projection)`. The runtime calls the factory when it mounts an entity or replaces its visual after a type change.
+
+## Implement an entity visual
+
+The [`EntityVisualFactory<S, A, E>`](/reference/pixi/visual/EntityVisualFactory) type describes a function that receives the visual context and an entity, then returns an [`EntityVisual<S, A, E>`](/reference/pixi/visual/EntityVisual). Use a factory when a sprite spec cannot describe the objects you need. The runtime calls it when the entity is mounted or changes type.
+
+For example, annotate a factory when you want to name its entity subtype explicitly:
 
 ```ts
-interface SpriteVisualSpec<S> {
-  texture: ValueOr<S, TextureRef | undefined>;
-  size?: ValueOr<S, number>; // fraction of cell width, default 1
-  anchor?: ValueOr<S, readonly [number, number]>; // default [0.5, 0.5]
-  offset?: ValueOr<S, readonly [number, number]>; // cell fractions, default [0, 0]
-  alpha?: ValueOr<S, number>; // default 1
-  tint?: ValueOr<S, number>; // default 0xffffff
-  visible?: ValueOr<S, boolean>; // default true
-  order?: ValueOr<S, number>; // overlap tie-breaker, default 0
+import { Container, Graphics } from "pixi.js";
+import type { Entity, GameState } from "rigidity/core";
+import type { EntityVisualFactory, EntityVisuals } from "rigidity/pixi";
+
+interface BoxEntity extends Entity {
+  type: "box";
 }
+interface MyState extends GameState {
+  map: boolean[][];
+  entities: BoxEntity[];
+}
+type MyAction = "left" | "right";
+
+const makeBox: EntityVisualFactory<MyState, MyAction, BoxEntity> = (ctx, box) => {
+  const root = new Container();
+  const shape = new Graphics();
+  root.addChild(shape);
+  return {
+    root,
+    layout() {
+      const { cellWidth, cellHeight } = ctx.projection;
+      shape
+        .clear()
+        .roundRect(4, 4, cellWidth - 8, cellHeight - 8, 6)
+        .fill(0xc58a4a);
+    },
+  };
+};
+
+const entityVisuals: EntityVisuals<MyState, MyAction> = { box: makeBox };
 ```
 
-`ValueOr<S, T>` means a literal `T` or a function `(entity, state) => T`. This lets a sprite derive appearance from entity and global state without a custom factory:
+The returned `EntityVisual` requires a `root` container. Add optional members when the visual needs them:
+
+- **`root`** is the container holding the visual's Pixi objects. The runtime places it in an entity host and destroys it when the entity is removed or the runtime closes.
+- **`content`** optionally names the object that custom motions should scale or rotate. `visualContent(visual)` returns `content`, or `root` if it is absent. Runtime movement and fades affect the separate host container.
+- **`layout(projection)`** draws pixel geometry using the current projection. The runtime calls it when the visual is created and when the viewport or map dimensions change.
+- **`update(entity, state, transition?)`** lets custom code refresh appearance that depends on the entity or game state, such as texture or visibility. A registered motion can call it after a state change. For animated numeric changes, use `tween` instead.
+- **`order(entity, state)`** returns a number used to order visuals in the same projected row. Lower values draw first; the default is `0`. The runtime sorts by screen row first, then this value, then state order, then `id`.
+- **`tween`** maps a numeric entity property to a numeric display-object property for the default animator to animate.
+- **`destroy()`** releases listeners or shared resources before the runtime destroys the host and `root`. Do not destroy `root` here; the runtime owns it.
+
+The runtime owns the host container. It positions and sorts the host and fades it on spawn or despawn. The visual owns the Pixi objects inside `root`. A `tween` binding lets the default animator change one numeric property on those objects when the matching entity property changes.
+
+## Configure a single sprite
+
+A sprite spec describes one `Sprite` visual; the runtime creates a `Container` root with one `Sprite` child and exposes the sprite as `content`.
+
+The public `SpriteVisualSpec<S, E>` type describes this configuration. Write the object directly under an `entityVisuals` key; the runtime reads it to create the sprite. Its required `texture` is a Pixi `Texture`, an asset alias, a URL, or a callback that returns one. The remaining options configure the sprite's size and appearance.
+
+The [`SpriteVisualSpec<S, E>` reference](/reference/pixi/visual/SpriteVisualSpec) lists every option. In that type, `S` is the game state and `E` is the entity kind for the selected visual key.
+
+Each sprite option accepts a literal or a callback `(entity, state) => value`. The callback receives the entity and current state. Use it when appearance depends on either; otherwise provide a literal.
 
 ```ts
-const entityVisuals = {
+import type { EntityVisuals } from "rigidity/pixi";
+
+const entityVisuals: EntityVisuals<MyState, MyAction> = {
   player: {
     texture: "player",
     size: 1,
@@ -54,7 +113,7 @@ const entityVisuals = {
     texture: (entity) => (entity.open ? "door-open" : "door-closed"),
     size: 1,
     anchor: [0.5, 1],
-    visible: (entity, state) => state.showsDoors,
+    visible: (_entity, state) => state.showsDoors,
     order: 1,
   },
   box: {
@@ -66,96 +125,91 @@ const entityVisuals = {
 };
 ```
 
-The spec's functions are evaluated when the sprite visual is created and whenever its manual `update(entity, state)` method is called. They are typed with the base `Entity`, so cast to our game's entity type when reading extra fields. The runtime does not call `update` automatically, so transition-time changes should use `tween` bindings or a registered motion that calls `visual.update`. The example's `door` and `box` state functions are read on mount and after an explicit update.
-
-Sprite geometry is computed from the current projection: the sprite is scaled so its width is `size * rect.width`, where `rect = cellRect(ctx.projection, entity.pos.x, entity.pos.y)`. Height follows texture aspect. The visual root's local origin is the top-left of the projected cell, and the inner sprite is positioned at `(anchor.x + offset.x) * rect.width`, `(anchor.y + offset.y) * rect.height`.
-
-- `size` is a fraction of a projected cell, not fixed pixels.
-- `anchor` decides which point of the texture sits at the sprite's position: `[0.5, 0.5]` centers it; `[0, 0]` places the texture top-left; `[0.5, 1]` places the texture's bottom-center. With no offset, `[0.5, 0.5]` puts the texture center at the cell center, and `[0.5, 1]` puts the texture's bottom edge on the cell's bottom edge.
-- `offset` is added in cell fractions. Positive `x` moves right and positive `y` moves down; defaults to `[0, 0]`.
-- `texture` strings are resolved by `VisualContext.texture`: first by checking Pixi's `Assets` cache for aliases, then falling back to `Texture.from(ref)`. A `Texture` instance can be passed directly. Returning `undefined` hides the sprite.
-- The sprite view exposes the `Sprite` itself as `visual.content`; `visualContent(visual)` returns `content ?? root`, which presentation animations can transform.
-
-## Custom visuals
-
-A custom factory receives a live `VisualContext` and the entity once, when the visual is mounted:
+Rigidity evaluates callbacks when it creates the sprite and when `visual.update(entity, state)` is called. State changes alone do not reevaluate them. If a rule returns an `update` delta for a discrete appearance change, this motion reapplies the sprite options using the after-state:
 
 ```ts
-const entityVisuals: Record<string, EntityVisualDefinition<MyState, MyAction>> = {
-  switch: {
-    create(ctx, entity): EntityVisual<MyState, MyAction> {
-      const root = new Container();
-      const base = new Graphics();
-      const lamp = new Graphics();
-      root.addChild(base, lamp);
+import { createDefaultAnimator } from "rigidity/pixi";
 
-      lamp.alpha = 0.2 + 0.8 * (entity as { glow: number }).glow;
+const animator = createDefaultAnimator<MyState, MyAction>();
 
-      return {
-        root,
-        content: root,
-        order: () => 1,
-        tween: {
-          glow: { target: lamp, property: "alpha", map: (v) => 0.2 + 0.8 * v },
-        },
-        layout() {
-          const w = ctx.projection.cellWidth;
-          const h = ctx.projection.cellHeight;
-          base.clear();
-          base.roundRect(w * 0.18, h * 0.3, w * 0.64, h * 0.4, 8).fill(0x334155);
-          lamp.clear();
-          lamp.circle(w / 2, h * 0.42, w * 0.1).fill(0xffd76d);
-          root.pivot.set(w / 2, h / 2);
-          root.position.set(w / 2, h / 2);
-        },
-        destroy() {
-          // Remove listeners or external resources here if any.
-        },
-      };
-    },
+animator.register("update", (delta, ctx) => {
+  if (typeof delta.id !== "number") return;
+  const entity = ctx.afterEntity(delta.id);
+  const handle = ctx.entity(delta.id);
+  if (!entity || !handle) return;
+  handle.visual.update?.(entity, ctx.transition.after, ctx.transition);
+});
+```
+
+Use a `tween` binding for numeric properties that should animate. The `door` and `box` entries receive their matching entity types, so their callbacks can read `open` and `locked` directly.
+
+Rigidity sizes the sprite from the active projection. `size` scales its width relative to the cell width, and its texture's aspect ratio determines its height. `anchor` selects the point on the sprite placed within the cell; `offset` moves that point by fractions of the cell size.
+
+- `size` is a fraction of the projected cell width, not a fixed pixel size; sprite height follows the texture's aspect ratio.
+- `anchor` decides which point of the texture sits at the sprite position: `[0.5, 0.5]` centers it; `[0, 0]` places the texture top-left; `[0.5, 1]` places its bottom-center against the cell's bottom edge.
+- `offset` is added in cell fractions. Positive `x` moves right and positive `y` moves down.
+- `texture` strings are resolved by `VisualContext.texture`: first by checking Pixi's `Assets` cache for aliases, then falling back to `Texture.from(ref)`. A `Texture` instance can be passed directly. Returning `undefined` hides the sprite.
+
+## Use visual context
+
+The factory's first argument is `VisualContext<S>`, a set of values and services for the mounted runtime. `projection` gives the current cell size. `texture(ref)` resolves a Pixi texture from a texture object or string reference. `shared` is a per-runtime `Map` that lets visuals, layers, and the animator share an object. Use a unique `Symbol` as its key and delete entries your visual owns in `destroy`. Keep game state in the session, not in this map. See the [`VisualContext` reference](/reference/pixi/visual/VisualContext) for all its members.
+
+```ts
+import { Container, Graphics } from "pixi.js";
+import type { EntityVisuals } from "rigidity/pixi";
+
+const entityVisuals: EntityVisuals<MyState, MyAction> = {
+  switch: (ctx, entity) => {
+    const root = new Container();
+    const base = new Graphics();
+    const lamp = new Graphics();
+    root.addChild(base, lamp);
+
+    const glow = entity.glow;
+    lamp.alpha = 0.2 + 0.8 * glow;
+
+    return {
+      root,
+      content: root,
+      order: () => 1,
+      tween: {
+        glow: { target: lamp, property: "alpha", map: (v) => 0.2 + 0.8 * v },
+      },
+      layout() {
+        const { cellWidth: w, cellHeight: h } = ctx.projection;
+        base.clear();
+        base.roundRect(w * 0.18, h * 0.3, w * 0.64, h * 0.4, 8).fill(0x334155);
+        lamp.clear();
+        lamp.circle(w / 2, h * 0.42, w * 0.1).fill(0xffd76d);
+      },
+      destroy() {
+        // Remove listeners or external resources here if any.
+      },
+    };
   },
 };
 ```
 
-The factory allocates persistent objects and initializes visual properties that tween bindings own. `layout` redraws pixel geometry from the current projection. Each field has a distinct job:
-
-- **`root`** is required. The runtime puts it inside its own entity host container, places the host at the projected cell, orders it, and destroys it when the entity visual is removed or the runtime tears down.
-- **`content`** is optional. `visualContent(visual)` returns `content ?? root`. It exists for presentation-driven transform animations (entrance, exit, win scaling) so scaling can happen around the visual body's natural origin. Built-in movement and host fades target the host; custom motions can transform `content`.
-- **`update?(entity, state, transition?)`** is an optional manual hook. The runtime never calls it automatically: mount and projection changes call `layout`, while the animator owns transition-time changes through deltas, `tween` bindings, and registered motions. Call it explicitly from a custom motion or lifecycle callback when a visual needs a complete appearance replacement that cannot be expressed as a tween.
-- **`layout(projection)`** runs once when the visual mounts and again when the projection changes. Build or redraw pixel geometry here (for example cell-sized `Graphics`); the factory only allocates objects because mount calls `layout` immediately after creation.
-- **`order(entity, state)`** is an optional numeric tie-breaker inside the owning entity layer. Runtime entity ordering is projected row first, then `order`, then state order, then id; it defaults to `0`.
-- **`tween`** is an optional map from entity state property name to a `VisualPropertyBinding`. The default animator uses it for automatic changed-property tweening and for explicit `transition` delta targets.
-- **`destroy()`** is called right before the runtime destroys the host. Use it for non-container resources or shared-context entries. The runtime destroys the host and its children, including `root`; do not destroy `root` yourself in normal removal.
-
-`VisualContext` is live and is passed to custom visual and layer factories:
-
-```ts
-interface VisualContext<S> {
-  readonly projection: Projection; // current logical-to-pixel projection
-  readonly state: S; // current session state
-  readonly shared: Map<unknown, unknown>;
-  texture(ref: TextureRef): Texture;
-}
-```
-
-Its `projection` and `state` getters always read the runtime's current values. Animators receive the same projection, shared map, and texture resolver through `AnimatorContext` instead of `state`.
+The factory sets the lamp's starting alpha from `glow`. The binding uses the same conversion for later animations. `layout` draws using the current cell size. The runtime positions the host; put visual objects inside `root` rather than moving `root` itself.
 
 ### Textures and assets
 
-Rigidity does not preload entity art for us. Preload assets in the host before mounting gameplay:
+Rigidity does not load image files before use. The host can preload a texture before mounting gameplay:
 
 ```ts
 import { Assets } from "pixi.js";
 
-await Assets.init({ manifest: { bundles: [...] } });
-await Assets.loadBundle("level");
+await Assets.load({
+  alias: "player",
+  src: "/assets/player.png",
+});
 ```
 
-Then pass cached aliases (`"player"`) or `Texture` instances into sprite specs. `VisualContext.texture` resolves aliases from the Assets cache and falls back to `Texture.from(ref)`. Preloading avoids ordering races.
+Pass the cached alias `"player"` or the returned `Texture` into a sprite spec. `VisualContext.texture` first checks Pixi's asset cache, then treats an unknown string as a texture source. Preloading ensures the image is ready when the visual mounts.
 
-## The runtime host wrapper
+## The runtime host and entity handles
 
-Each entity visual lives inside a runtime-owned host container:
+Each entity visual lives inside a runtime-owned host container. The host supplies the entity's screen position and draw order; `root` contains the visual's Pixi objects:
 
 ```text
 EntityLayer.root
@@ -163,85 +217,70 @@ EntityLayer.root
     └── EntityVisual.root
 ```
 
-This separation removes ownership flags:
+[`EntityHandle<S, A>`](/reference/pixi/visual/EntityHandle) contains an entity's runtime-owned host and its visual.
 
-- The runtime positions the host on mount, relayout, and new-entity reconcile; animator motions move the **host** in screen pixels during turns.
-- The default animator fades the **host** for spawn and despawn.
-- The visual owns everything beneath `root`, including its own alpha, scale, sprites, and drawings.
-- The runtime never overwrites a visual property just to reset animation state, and finalize does not snap survivors.
-- A visual opts into animator-controlled properties only through explicit `tween` bindings.
+`runtime.entity(id)` and animator contexts return the handle for an entity. A removed entity's handle remains available during its despawn animation, then is destroyed during cleanup. The runtime positions hosts when entities mount or the projection changes, and orders them by screen row and `order`.
 
-There is no `managed` or `preserveAlpha` switch. If a custom visual wants different placement, it can position its children inside `root`; the host itself remains the entity's logical screen position.
+Animator motions can move or fade a host during a transition. The visual owns the objects beneath `root`. Declare numeric properties in `tween` for the default animator; custom motions must leave their animated properties at the values expected by the next transition.
+
+To change the visual's position inside its cell, position its children inside `root`; the runtime host remains at the entity's projected cell position.
 
 ## `tween` bindings
 
-A `VisualPropertyBinding` describes one numeric property that may be tweened:
+[`VisualPropertyBinding`](/reference/pixi/visual/VisualPropertyBinding) tells the default animator which numeric property on a Pixi object follows an entity property. Its optional `map` function converts each entity value before it is written to the object.
+
+Declare bindings on the visual. Set the display property to the initial entity value in the factory, using the same mapping. The animator then controls that property during bound animations.
 
 ```ts
-interface VisualPropertyBinding {
-  target: object; // object with a numeric property, e.g. Container
-  property: string; // property name on target
-  map?: (value: number) => number; // entity value -> visual value
+import type { Entity, GameState } from "rigidity/core";
+import type { EntityVisualFactory } from "rigidity/pixi";
+import { Container } from "pixi.js";
+
+interface GlowEntity extends Entity {
+  type: "glow";
+  glow: number;
 }
-```
+interface GlowState extends GameState {
+  map: boolean[][];
+  entities: GlowEntity[];
+}
+type GlowAction = "left" | "right";
 
-Example bindings:
+const makeGlow: EntityVisualFactory<GlowState, GlowAction, GlowEntity> = (_ctx, initialEntity) => {
+  const root = new Container();
 
-```ts
-const visual: EntityVisual<MyState, MyAction> = {
-  root,
-  tween: {
-    alpha: { target: root, property: "alpha" },
-    glow: {
-      target: root,
-      property: "alpha",
-      map: (v) => 0.4 + 0.6 * v,
+  const alphaFor = (value: number) => 0.4 + 0.6 * value;
+
+  // Initialize the bound display property from the starting entity.
+  root.alpha = alphaFor(initialEntity.glow);
+
+  return {
+    root,
+    tween: {
+      glow: { target: root, property: "alpha", map: alphaFor },
     },
-    rotation: { target: sprite, property: "rotation" },
-    scaleX: { target: sprite.scale, property: "x", map: (v) => 0.8 + 0.2 * v },
-    tint: { target: sprite, property: "tint" },
-  },
+  };
 };
-
-// In the factory, initialize from the starting entity with the same mappings:
-root.alpha = 0.4 + 0.6 * (initialEntity as MyEntity).glow;
-sprite.rotation = (initialEntity as MyEntity).rotation;
-sprite.scale.x = 0.8 + 0.2 * (initialEntity as MyEntity).scaleX;
-sprite.tint = (initialEntity as MyEntity).tint;
 ```
 
-Rules for bindings:
+The rules for bindings are:
 
-- Both the before and after entity values must be numbers for automatic tweening to apply. Booleans, strings, and points are skipped.
-- The target property must be numeric and writable. `target` may be a nested object such as `sprite.scale` with property `"x"`.
-- `map` applies to both endpoints. For explicit `transition` delta keys, the start comes from the before entity property (or `0` when absent) and the end is the delta target; the target must be numeric.
 - The binding key matches the entity property name, not the target property name.
-- Initialize the visual property from the initial entity with the same mapping when the visual is created; after that, the tween binding owns that property when the animator tweens it.
-- Automatic changed-binding tweening runs for any delta naming the entity's `id`. Explicit `transition` delta targets tween through bindings as well. See [chapter 5](./05-deltas.md) and [chapter 9](./09-animation.md).
-
-A common pattern keeps the mapping in one place:
-
-```ts
-const alphaFor = (value: number) => 0.4 + 0.6 * value;
-
-// In the factory, initialize from the starting entity:
-root.alpha = alphaFor(initialEntity.glow);
-
-const visual = {
-  root,
-  tween: { glow: { target: root, property: "alpha", map: alphaFor } },
-};
-```
+- Both before and after entity values must be numbers for automatic tweening to apply. Booleans, strings, and points are skipped.
+- The target property must be numeric and writable. `target` may be a nested object such as `sprite.scale` with property `"x"`; target `"x"` or `"y"` there, not a `Point` property.
+- `map` converts both endpoint values. For an explicit numeric target in a `transition` delta, the starting value comes from the entity before the transition, or `0` if that property was absent.
+- The default animator checks bindings when it processes any delta with the entity's `id`. It animates changed numeric properties from the before state to the after state. Numeric targets listed in `transition.to` use the same bindings.
+- Within one transition each `(id, property)` pair is tweened at most once, with explicit delta targets claiming the pair before the automatic changed-binding pass.
 
 ## Visual lifecycle across transitions
 
-For each transition (step, undo, or reset), the runtime reconciles entity hosts against the after state:
+For each accepted step, undo, or reset, the runtime compares the state before and after and updates entity hosts:
 
-- **New entity** — the visual is created from its type definition with the initial (after-state) entity, mounted in an entity host at the after-state projected cell, and laid out with `layout(projection)`. It belongs to whichever entity layer matches its `include` predicate; if no entity layer matches it, no visual is mounted.
-- **Surviving entity** — the existing visual and host are kept untouched. If its entity `type` changed, the old visual is destroyed and a new one is created. Host ordering is updated from the after state.
-- **Removed entity** — the visual stays alive in its host and is marked pending removal. After the animator finishes, cleanup destroys it.
+- **New entity** — the runtime creates its visual from the state's type definition with the after-state entity, mounts it inside a host at the after-state cell, assigns it to the entity layer whose `include` predicate matches, and calls `layout(projection)`. If no entity layer matches the entity, no host or visual is mounted. If the type has no definition, the runtime creates an empty visual that draws nothing.
+- **Surviving entity** — the runtime keeps the existing visual and host. If its entity `type` changed or its matching entity layer changed, the runtime destroys the old host and visual and creates new ones from the new definition. Otherwise it updates the host's ordering data from the after state without touching its placement.
+- **Removed entity** — the visual stays alive in its host and is marked pending removal. Cleanup after the animation destroys it.
 
-The runtime does not call `visual.update` on survivors before or after animation and does not move survivors to after-state positions. The animator owns every visual change through deltas, bindings, and registered motions. Custom layers receive `(after, transition)` during reconcile and `(after, undefined)` after animation; removed hosts are destroyed at cleanup.
+The animator owns changes to surviving visuals and hosts during a transition. It must apply the after-state position and appearance through deltas, bindings, or registered motions. A custom layer receives the after-state and transition before animation, then the after-state again when animation finishes. The runtime destroys removed hosts during cleanup.
 
 A visual removed because its entity was removed keeps its last appearance during despawn animation. If an entity's `id` persists but its `type` changes, the old visual's `destroy` runs and a new visual is built from the new type's definition.
 
@@ -260,21 +299,22 @@ Stable `id` values preserve hosts and tween bindings. Add or remove entities in 
 A custom visual or sprite spec can enable pointer events on its display objects:
 
 ```ts
-const sprite = new Sprite(texture);
+import { Sprite } from "pixi.js";
+
+const sprite = new Sprite();
 sprite.eventMode = "static";
 sprite.cursor = "pointer";
 sprite.on("pointertap", () => {
-  // Host callback; do not mutate session.state directly from a visual.
+  // Call a host-supplied action callback here.
 });
 ```
 
-Clean up listeners or external references in `destroy`. For shared tooltip or selection UI, coordinate through `VisualContext.shared` with a layer, as described in [chapter 8](./08-overlays-and-layers.md). Never mutate game state directly from a visual; dispatch through the runtime or host callbacks.
+Inside a visual factory, register the handler on a display object the visual owns, and remove it in `destroy` if it captures external resources. Do not mutate session state from the handler; call a callback supplied by the host, which can dispatch an action through the runtime. Coordinate shared tooltip or selection UI through `VisualContext.shared` with a layer.
 
-## Common visual mistakes
+## Things to watch for
 
-- **Leaving a visual changed after a motion.** The runtime has no final `update` pass and does not snap survivors; a custom motion that tweens or replaces visual properties must end at the desired values or reset transient transforms itself.
 - **Using a Point property as a binding target.** A binding writes a single numeric property. Target `sprite.scale` with property `"x"` or `"y"`, not `sprite` with `"scale"`.
-- **Expecting `update` to run automatically.** Mount calls `layout`; the runtime never calls `update` automatically, so deltas, tween bindings, and motions own all changes during turns.
+- **Using `update` for an animated value.** `update` applies an appearance refresh immediately. Use a tween binding for a numeric property or a registered motion for custom timing and interpolation.
 - **Forgetting projection changes.** If a custom visual draws at fixed pixel sizes, implement `layout` and read `ctx.projection` helpers instead.
 - **Accessing destroyed visuals.** `runtime.entity(id)` returns the live handle including pending removals until cleanup. Do not keep stale references without checking existence.
 - **Letting visuals own game logic.** A visual renders `(entity, state)` and may call host callbacks; rules and session own state.

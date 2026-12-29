@@ -70,12 +70,12 @@ export const advancedAnimator: AnimatorFactory<LevelState, AdvancedAction> = (ct
     transitionMotion(delta, api);
     if (!isTransitionDelta(delta)) return;
 
-    const after = api.transition.after as LevelState;
+    const after = api.transition.after;
     const player = entityById(after, after.playerId);
     if (!player || delta.id !== player.id) return;
 
-    const backdrop = ctx.shared.get(BACKGROUND_KEY) as Graphics | undefined;
-    if (!backdrop) return;
+    const backdrop = ctx.shared.get(BACKGROUND_KEY);
+    if (!(backdrop instanceof Graphics)) return;
     const color = after.colors[player.pos.y]?.[player.pos.x] ?? DEFAULT_FLOOR_COLOR;
     api.timeline.to(
       backdrop,

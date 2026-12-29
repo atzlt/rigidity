@@ -1,43 +1,18 @@
-import type { Point } from "pixi.js";
-import type { Grid } from "./helpers";
-
-/** A live object in a level state. */
-export interface Entity<T extends string = string> {
-  /** Unique within a state and stable across steps; assigned by `addEntity` or `nextEntityId`. */
-  id: number;
-  /** Game-defined entity kind used to select a visual definition. */
-  type: T;
-  /** Cell coordinate. Treat it as a value and assign a fresh `Point` when moving. */
-  pos: Point;
-}
+import type { GameState } from "./entities";
 
 /**
- * Base state consumed by the framework. Games extend it with arbitrary
- * cloneable data; the framework only reads `map` and `entities`.
+ * Describes one effect of an accepted action for the presentation. A delta
+ * does not change state: `step` mutates its draft, then returns deltas in the
+ * order the animator should process them. Return an empty array to accept a
+ * state change without requesting a delta-driven effect.
  *
- * State must be plain data that survives snapshotting and cloning: no Pixi
- * display objects, DOM nodes, functions, or closures. `Session` clones the
- * initial state before each step, so rules should look entities up by `id`
- * rather than retaining object references across steps.
- */
-export interface GameState {
-  /** Walkable cells indexed as `map[y][x]`; `true` means walkable. Rows may be ragged. */
-  map: Grid<boolean>;
-  /** Entities in the state. Each `id` must be unique. */
-  entities: Entity[];
-}
-
-/**
- * One ordered effect returned by `Rules.step`. Deltas are plain tagged objects
- * with game-defined tags and payload fields; they describe what happened
- * rather than diffing state.
+ * The default animator handles `transition`, `spawn`, and `despawn` deltas.
+ * Register a motion for other `type` values. A numeric `id` can also enable
+ * automatic animation of changed properties with a visual tween binding.
  *
- * A delta is not a state patch and is never required to change state: rules
- * mutate the draft directly and return deltas separately. List order is
- * presentation order. The default animator handles `transition`, `spawn`, and
- * `despawn`; other tags are ignored unless a registered motion handles them,
- * although any delta with a numeric `id` still triggers automatic tween
- * bindings for changed numeric properties. Treat returned deltas as immutable.
+ * @see Rules.step
+ * @see Transition
+ * @see Motion
  *
  * @example
  * const delta: Delta = { type: "transition", id: player.id, to: { pos: target } };
@@ -47,17 +22,23 @@ export interface GameState {
  * }
  */
 export interface Delta {
+  /** Identifies the effect; conventional tags include `transition`, `spawn`, `despawn`, and `update`. */
   type: string;
   [key: string]: unknown;
 }
 
 /**
- * Conventional delta for moving an entity or tweening its properties. `to`
- * maps entity property names to target values: `pos` is a cell coordinate, and
- * any other numeric key can be tweened through a matching `EntityVisual.tween`
- * binding.
+ * Conventional `transition` effect for moving or tweening one entity. Use a
+ * {@link TransitionDelta} when typing this shape directly.
+ *
+ * `id` identifies the entity. `to` maps target property names to their new
+ * values: `pos` is a cell coordinate, while numeric properties can animate
+ * through matching `EntityVisual.tween` bindings. The default animator moves
+ * the entity host when `to.pos` is a point; it does not mutate game state from
+ * the delta—the rule must already have updated the draft.
  */
 export interface TransitionDelta extends Delta {
+  /** Conventional tag that identifies a movement or property transition. */
   type: "transition";
   /** Target entity id. */
   id: number;
@@ -65,7 +46,13 @@ export interface TransitionDelta extends Delta {
   to: Record<string, unknown>;
 }
 
-/** Checks for `type: "transition"`, a numeric `id`, and a non-null object `to`; it does not validate individual targets. */
+/**
+ * Narrows a generic delta to the conventional transition shape.
+ *
+ * The guard checks the tag, numeric entity id, and that `to` is a non-null
+ * object. It deliberately does not validate individual target properties;
+ * callers must check values such as `to.pos.x` before using them.
+ */
 export function isTransitionDelta(delta: Delta): delta is TransitionDelta {
   return (
     delta.type === "transition" &&
@@ -75,18 +62,31 @@ export function isTransitionDelta(delta: Delta): delta is TransitionDelta {
   );
 }
 
-/** Value of one entity property before and after a state change. */
+/**
+ * The two values recorded for one property in an `UpdateDelta`.
+ *
+ * These values are descriptive snapshots used by custom motions. Rigidity
+ * does not apply them to the entity; the game rule owns the actual state
+ * mutation.
+ */
 export interface PropertyChange {
+  /** Entity property value before the state change. */
   before: unknown;
+  /** Entity property value after the state change. */
   after: unknown;
 }
 
 /**
- * Conventional delta reporting changed non-position entity properties. Undo
- * and reset derive it from state diffs; rules may also emit it for changes not
- * covered by `transition`.
+ * Conventional `update` effect for changed non-position properties. Use an
+ * {@link UpdateDelta} when typing this shape directly.
+ *
+ * `changes` maps each property name to its `before` and `after` values. The
+ * session derives update deltas from state diffs during undo and reset; rules
+ * can also emit this shape for an accepted step. Use `transition` for position
+ * changes that should move the entity host.
  */
 export interface UpdateDelta extends Delta {
+  /** Conventional tag that identifies changed non-position entity properties. */
   type: "update";
   /** Target entity id. */
   id: number;
@@ -94,7 +94,13 @@ export interface UpdateDelta extends Delta {
   changes: Record<string, PropertyChange>;
 }
 
-/** Checks for `type: "update"`, a numeric `id`, and a non-null object `changes`. */
+/**
+ * Narrows a generic delta to the conventional update shape.
+ *
+ * The guard checks the tag, numeric entity id, and a non-null object in
+ * `changes`. It does not validate the entries or require each value to contain
+ * both `before` and `after`.
+ */
 export function isUpdateDelta(delta: Delta): delta is UpdateDelta {
   return (
     delta.type === "update" &&
@@ -105,30 +111,22 @@ export function isUpdateDelta(delta: Delta): delta is UpdateDelta {
 }
 
 /**
- * Logical rules for one game. `step` receives a mutable clone of the current
- * state and mutates only that draft; `isSolved` is a pure predicate over a
- * state snapshot.
+ * The rules that update a game's state and decide when it is solved. `step`
+ * receives a mutable draft and an action. Return `null` to reject the action;
+ * otherwise mutate the draft and return ordered presentation deltas. The
+ * session discards rejected drafts and records accepted ones as history.
+ * Returning `[]` accepts a state change with no visual effect.
  *
- * A rules object is a plain, stateless implementation. `step` validates the
- * action against the draft, mutates the draft only when accepting, and returns
- * the ordered deltas describing the accepted change. Returning `null` rejects
- * the action: the draft is discarded and no history, transition, or animation
- * is produced. Returning an empty array accepts the action with no animated
- * effects. Keep `step` deterministic so undo, replay, and tests are reliable;
- * random values, time, DOM reads, and mutable module-level caches do not belong
- * in it.
+ * Keep rules deterministic and free of presentation state so a saved history
+ * can be replayed and tested. `isSolved` runs when a session is created or
+ * restored and after each step, undo, and reset. A solved session rejects new
+ * steps, but still allows undo and reset. `clone` defaults to `cloneDeep` and
+ * can be supplied when the state needs a custom cloning strategy.
  *
- * `isSolved` is called on session creation and restoration, after each
- * accepted dispatch, and after undo and reset. While it returns true the
- * session refuses further dispatch, but undo and reset remain available.
- * `clone` is used for the initial snapshot, each step draft, and restored
- * snapshots; it defaults to lodash `cloneDeep`.
- *
- * Create instances with `defineRules`, which infers both generic parameters
- * from the implementation object; the result is consumed by `createSession`,
- * `restoreSession`, and `Game`.
+ * Use {@link defineRules} to infer the state and action types from the rules object.
  *
  * @see defineRules
+ * @see GameState
  */
 export interface Rules<S extends GameState, A> {
   /**

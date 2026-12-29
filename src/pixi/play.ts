@@ -1,18 +1,20 @@
 import { Application } from "pixi.js";
-import type { ColorSource } from "pixi.js";
+import type { ColorSource, RectangleLike } from "pixi.js";
 import type { GameState, Session } from "../core";
 import type { Game } from "./game";
-import type { Rect } from "./projection";
 import { GameRuntime, type GameHooks, type GameRuntimeOptions } from "./runtime";
 
 /**
- * Options for `play()`. Inherits `history`, `hooks`, `keyboard`, and
- * `keyboardTarget` from `GameRuntimeOptions`, omits `game`, `initialState`,
- * `stage`, and `viewport`, and adds application and container options. All
- * fields are optional; `play` owns the application, canvas, resize tracking,
- * and eventual app destruction. Pass a saved `history` to restore a level with
- * its undo stack; otherwise `initialState` seeds a fresh session. Supply
- * `viewport` to manage layout manually and disable automatic resize tracking.
+ * Options for starting a game with {@link play}.
+ *
+ * These options add canvas and resize behavior to the runtime's history,
+ * hooks, and keyboard settings. `play` creates and destroys the Pixi
+ * application. Pass a saved `history` to restore the level and its undo stack;
+ * otherwise `initialState` starts a new session. Supply `viewport` and update
+ * it through `runtime.setViewport()` to manage board layout yourself.
+ *
+ * @see GameRuntimeOptions
+ * @see GameHandle
  */
 export interface PlayOptions<S extends GameState, A> extends Omit<
   GameRuntimeOptions<S, A>,
@@ -23,7 +25,7 @@ export interface PlayOptions<S extends GameState, A> extends Omit<
   /** Resize target for the Pixi application. Defaults to `window`; use `null` for a fixed 800×600 canvas or pass an element. Used only when `viewport` is omitted. */
   resizeTo?: Window | HTMLElement | null;
   /** Explicit board area in app pixels. Defaults to the full app screen. Supplying it disables automatic resize tracking; the host calls `runtime.setViewport`. */
-  viewport?: Rect;
+  viewport?: RectangleLike;
   /** Host-owned canvas background color passed to Pixi's `Application.init`. */
   background?: ColorSource;
   /** Called after the runtime finished teardown and the app was destroyed, after any `hooks.closed` callback. */
@@ -31,11 +33,14 @@ export interface PlayOptions<S extends GameState, A> extends Omit<
 }
 
 /**
- * Controls for an application mounted by `play()`. Returned by `play()`; not
- * constructed directly. Use `runtime` for game controls and `handle.destroy()`
- * for host teardown, or `runtime.quit()` for the player-facing quit path. Both
- * paths finish app cleanup through the composed `closed` hook, but only
- * `runtime.quit()` runs `hooks.quit`.
+ * The application, session, and runtime created by `play()`.
+ *
+ * Use `runtime` for game controls. Call `runtime.quit()` for the player-facing
+ * quit path, or `destroy()` when the host is removing the game; only `quit()`
+ * runs the game's `hooks.quit` callback.
+ *
+ * @see play
+ * @see GameRuntime
  */
 export interface GameHandle<S extends GameState, A> {
   /** Pixi application created for this mount. */
@@ -58,14 +63,13 @@ function isElementTarget(target: unknown): target is HTMLElement {
 }
 
 /**
- * Creates and initializes a Pixi `Application`, mounts a `GameRuntime` on its
- * stage, and returns a `GameHandle`. Requires a document
- * (`options.container.ownerDocument` or global `document`). `play`
- * appends the canvas to `options.container ?? document.body` with
- * `display: block`, uses the full app screen as the default viewport, and
- * installs resize listeners unless `options.viewport` is supplied. The runtime
- * restores its session from `options.history` when present; otherwise it uses
- * `initialState`.
+ * Starts a {@link Game} in a new Pixi application and returns its controls.
+ *
+ * `play` creates a Pixi `Application`, mounts a `GameRuntime` on its stage, and
+ * appends the canvas to `options.container` (or `document.body`). It uses the
+ * full app screen as the board viewport and tracks resizes unless an explicit
+ * `viewport` is supplied. A saved `history` restores the session and undo
+ * stack; without it, `initialState` starts a new session.
  *
  * Resize tracking is installed only when no explicit `viewport` is supplied:
  * with the default `window` target, window resizes measure `innerWidth` and
@@ -128,7 +132,7 @@ export async function play<S extends GameState, A>(
   parent.appendChild(app.canvas);
   app.canvas.style.display = "block";
 
-  const initialViewport: Rect = options.viewport ?? {
+  const initialViewport: RectangleLike = options.viewport ?? {
     x: 0,
     y: 0,
     width: app.screen.width,
@@ -183,7 +187,7 @@ export async function play<S extends GameState, A>(
     const windowTarget =
       resizeTo === null ? null : elementTarget ? win : (resizeTo as Window | null);
 
-    const measure = (): Rect => {
+    const measure = (): RectangleLike => {
       if (elementTarget) {
         return {
           x: 0,

@@ -1,6 +1,6 @@
 # 11. Runtime and input
 
-`GameRuntime<S, A>` connects a `Game<S, A>` definition, an initial state or saved history, a Pixi stage, typed input, and lifecycle hooks. It owns projection, the ordered layer stack, entity visual reconciliation, animation, presentation lifecycle, and input gating, but not the whole application. `play()` is a convenience wrapper that creates a Pixi `Application` and mounts a runtime over a container.
+`GameRuntime<S, A>` runs one game session on a Pixi stage. It creates the projection, layers, and entity visuals; handles transitions, input, and lifecycle callbacks; and updates the session. It does not create the Pixi `Application` or manage the host's background, HUD, or resize events. Use `play()` when you want Rigidity to create the application too.
 
 ## `Game` and the two host styles
 
@@ -13,9 +13,11 @@ interface Game<S extends GameState, A> {
 }
 ```
 
+The game object owns no runtime resources; the same definition can be mounted by several runtimes or used across levels.
+
 ### Host-owned application with `GameRuntime`
 
-Use `new GameRuntime({...})` when the host already has a Pixi `Application`, stage, HUD, panels, or menus:
+Use `GameRuntime` when the host already created a Pixi `Application` and needs to manage the stage, HUD, or resize events:
 
 ```ts
 import { GameRuntime } from "rigidity/pixi";
@@ -36,7 +38,9 @@ window.addEventListener("resize", () => {
 });
 ```
 
-The runtime creates the session from `game.rules` and `initialState` with `createSession`, or from a supplied `history` with `restoreSession` so a restored level keeps its current state and undo stack. When `history` is supplied, `initialState` is still required by the options type but is ignored. The runtime adds its scene root to the stage and never resizes the application or removes unrelated stage children. The host owns application lifecycle, assets, HUD, menus, and everything outside the viewport.
+The runtime creates its session in the constructor with `createSession(game.rules, initialState)`, or with `restoreSession(game.rules, history)` when a saved `history` is supplied. A restored session keeps its current state, undo stack, and recomputed status; `initialState` is still required by the options type but is ignored. Session creation is synchronous in the constructor and throws before mounting when the history is empty or `rules.clone`/`rules.isSolved` fails.
+
+After construction, the runtime adds only its own scene root to `stage`; it never resizes the application or removes unrelated stage children. The host owns application lifecycle, assets, HUD, menus, and everything outside the viewport.
 
 Options:
 
@@ -50,8 +54,6 @@ Options:
 | `hooks`          | no       | Runtime lifecycle callbacks.                                                                   |
 | `keyboard`       | no       | Attach keyboard listener; defaults to `true`.                                                  |
 | `keyboardTarget` | no       | Event target for keyboard listeners; defaults to `window` when available.                      |
-
-If session construction fails (`rules.clone` or `rules.isSolved` throws, or `history` is empty), the runtime constructor throws before mounting.
 
 ### `play()` wrapper
 
@@ -78,11 +80,11 @@ await handle.destroy();
 
 - `container?: HTMLElement` — element the canvas is appended to; defaults to `document.body`.
 - `resizeTo?: Window | HTMLElement | null` — resize target; defaults to `window`, or `null` for fixed 800×600.
-- `viewport?: Rect` — explicit board area in app pixels; defaults to the full app screen. Supplying it disables automatic resize tracking.
+- `viewport?: RectangleLike` — explicit board area in app pixels, using Pixi's `{ x, y, width, height }` shape; defaults to the full app screen. Supplying it disables automatic resize tracking.
 - `background?: ColorSource` — host-owned canvas background passed to Pixi's `Application.init`.
 - `onClosed?: () => void` — called after teardown and app destruction, after any `hooks.closed` callback.
 
-The returned `GameHandle<S, A>` exposes `app`, `session`, `runtime`, and an idempotent `destroy()` that calls `runtime.unmount()` and destroys the app. Because it uses `unmount()`, `destroy()` runs `hooks.closed` but not `hooks.quit`; call `runtime.quit()` when the player-facing quit path is needed.
+The returned `GameHandle<S, A>` exposes `app`, `session`, `runtime`, and an idempotent `destroy()` that calls `runtime.unmount()` and destroys the app. Because `destroy()` uses `unmount()`, it runs `hooks.closed` but not `hooks.quit`; call `runtime.quit()` when the player-facing quit path is needed.
 
 Resize behavior:
 
@@ -99,18 +101,18 @@ Resize behavior:
 - `state`, `status` — proxies for `session.state` and `session.status`.
 - `inputEnabled` — true while a game action would be accepted (mounted, started, idle, not closing, unsolved).
 - `currentViewport` — current viewport rectangle.
-- `projection` — active `Projection` (logical cell → pixel rect).
-- `entity(id)` — live `EntityHandle<S, A>` `{ id, host, visual }`, including pending removals during animation.
+- `projection` — active `Projection` (logical cell to pixel rect).
+- `entity(id)` — live `EntityHandle<S, A>` `{ id, host, visual }`, including pending removals during animation; `undefined` when no entity layer matched the entity.
 - `dispatch(action: A)`, `undo()`, `reset()` — update the session synchronously, start the asynchronous transition, and return the `Transition<S, A>` or `null`.
 - `mount()`, `unmount()`, `quit()`, `setViewport(rect)`.
 
 ### `mount()`, `unmount()`, and `quit()`
 
-`mount()` is idempotent. It builds the scene from the presentation layers and defaults, computes the projection, creates visuals, mounts the root, attaches input, awaits presentation lifecycle `enter`, then awaits `hooks.start` before setting `inputEnabled = true`. Repeated calls return the same promise; calling `mount()` after close resolves immediately. Scene construction failures clean up and rethrow.
+`mount()` is idempotent. It builds layers and visuals, computes the projection, adds the scene root to the stage, attaches input, awaits presentation lifecycle `enter`, then awaits `hooks.start` before setting `inputEnabled = true`. Repeated calls return the same promise; calling `mount()` after close resolves immediately. Scene construction failures clean up and rethrow.
 
 `unmount()` is host-facing teardown: it disables work, detaches input, cancels animation, runs presentation lifecycle `leave`, destroys visuals and layers, removes the root, and then awaits `hooks.closed`. It does not run `hooks.quit` and does not destroy the host stage.
 
-`quit()` is player-facing: it begins closing, cancels animation, runs `hooks.quit` and presentation lifecycle `leave` concurrently, waits for both (they may be async), then destroys the scene and runs `hooks.closed`. `quit()` and `unmount()` share the close promise; both are idempotent.
+`quit()` is player-facing: it begins closing, cancels animation, runs `hooks.quit` and presentation lifecycle `leave` concurrently, waits for both, then destroys the scene and runs `hooks.closed`. `quit()` and `unmount()` share the close promise and are idempotent.
 
 ### Control return values
 
@@ -168,9 +170,7 @@ input: {
 }
 ```
 
-Keys are matched exactly against `KeyboardEvent.key`. If `actions` is omitted, action keys do nothing; omitted undo, reset, or quit lists leave those controls without keyboard shortcuts.
-
-Fixed event policy in `handleKeyDown`:
+Keys are matched exactly against `KeyboardEvent.key`. If `actions` is omitted, action keys do nothing; omitted undo, reset, or quit lists leave those controls without keyboard shortcuts. The bindings only supply key lists; the runtime applies a fixed event policy in `handleKeyDown`:
 
 1. Already `defaultPrevented` events are ignored.
 2. Unmounted or closing runtimes ignore events.
@@ -180,7 +180,7 @@ Fixed event policy in `handleKeyDown`:
 6. Otherwise, only when actions are accepted, an action key match calls `preventDefault()` and dispatches the typed action.
 7. Unhandled keys and action keys while locked are not prevented.
 
-Auto-repeat keydown events are accepted; there is no repeat suppression. Scope multiple runtimes with `keyboardTarget` or disable keyboard (`keyboard: false`) and drive `dispatch` ourselves. There are no configurable input-policy flags beyond bindings and `keyboard`/`keyboardTarget`.
+Auto-repeat keydown events are accepted; there is no repeat suppression. Scope multiple runtimes with `keyboardTarget` or disable keyboard (`keyboard: false`) and drive `dispatch` from host UI. There are no configurable input-policy flags beyond bindings and `keyboard`/`keyboardTarget`.
 
 For host-driven controls:
 
@@ -195,23 +195,19 @@ button.addEventListener("click", () => {
 
 ## Projection and viewport responsibilities
 
-The host chooses the board viewport and projection behavior:
-
-- Pass the board area as `viewport`.
-- On layout changes, call `setViewport(rect)`; the runtime computes the projection from viewport and grid extent, calls `layout(projection)` on layers and visuals, repositions entity hosts, and re-sorts rows.
-- Keep HUD and menus outside that rectangle. The runtime never fills the canvas or page background and draws no global theme; board floor and grid come from layers.
+The host chooses the board viewport and projection behavior. It passes the board area as `viewport` and calls `setViewport(rect)` on layout changes; the runtime then computes the projection from viewport and grid extent, calls `layout(projection)` on layers and visuals, repositions entity hosts, and re-sorts rows. The host keeps HUD and menus outside that rectangle. The runtime never fills the canvas or page background and draws no global theme; board floor and grid come from layers.
 
 With `play()`:
 
 - The canvas fills its container or configured size; ensure host CSS gives it nonzero dimensions.
-- For a sub-region, pass explicit `viewport` and call `handle.runtime.setViewport()` on resize ourselves, because default `play()` resize tracking is disabled when `viewport` is supplied.
+- For a sub-region, pass an explicit `viewport` and call `handle.runtime.setViewport()` on resize ourselves, because default `play()` resize tracking is disabled when `viewport` is supplied.
 - If using an element `resizeTo`, make sure it has a stable CSS size.
 
 `play()` sets `app.canvas.style.display = "block"` and appends the canvas to the container or document body.
 
 ## Multiple levels and sessions
 
-A runtime drives one session and one level. To move to another level, create a new runtime and unmount the previous one, or reset and undo within the current session. Await `unmount()`, `destroy()`, or `quit()` before reusing a stage or removing its container. Cross-level history and progression belong in host state; a host can save a cloned session history before switching and pass it as `history` when restoring that level later. See [chapter 4](./04-sessions-and-history.md).
+A runtime drives one session and one level. To move to another level, create a new runtime and unmount the previous one, or reset and undo within the current session. Await `unmount()`, `destroy()`, or `quit()` before reusing a stage or removing its container. Cross-level history and progression belong in host state; a host can save a cloned session history before switching and pass it as `history` when restoring that level later.
 
 ## Testing runtimes
 
@@ -221,7 +217,7 @@ A runtime drives one session and one level. To move to another level, create a n
 - Test interruption with a gated animator: dispatch undo or reset while busy, release or cancel, and assert the superseded pipeline skips cleanup and hooks.
 - Test input with `keyboardTarget` and bubbling `KeyboardEvent`s, including defaultPrevented, modifiers, editable targets, and repeats.
 
-## Common pitfalls
+## Things to watch for
 
 - **Dispatching before mount or start finishes.** Returns `null`; await mount and/or `inputEnabled`.
 - **Assuming implicit WASD, arrow, or undo/reset/quit keys.** Bind them in `Presentation.input`; there are no defaults.

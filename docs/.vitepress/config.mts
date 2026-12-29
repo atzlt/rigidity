@@ -2,9 +2,17 @@ import { readFileSync } from "node:fs";
 import taskLists from "markdown-it-task-lists";
 import { defineConfig } from "vitepress";
 
+interface ReferenceItem {
+  text: string;
+  link?: string;
+  collapsed?: boolean;
+  items?: ReferenceItem[];
+  pages?: Array<{ link: string; members: ReferenceItem[] }>;
+}
+
 interface ReferenceSection {
   title: string;
-  items: Array<{ text: string; link: string }>;
+  items: ReferenceItem[];
 }
 
 const reference = JSON.parse(
@@ -16,7 +24,34 @@ const referenceSections = Object.values(reference).map((section) => ({
   items: section.items,
 }));
 
+function moduleSidebar(module: ReferenceItem, activePath?: string) {
+  const page = module.pages?.find((item) => item.link === activePath);
+  const groups = module.items ?? [];
+  return [
+    { text: "API reference", items: [{ text: "Overview", link: "/reference/" }] },
+    {
+      text: module.text,
+      link: module.link,
+      items: page
+        ? groups.map((group) => ({
+            ...group,
+            items: group.items?.map((item) =>
+              item.link === page.link ? { ...item, items: page.members } : item,
+            ),
+          }))
+        : groups,
+    },
+  ];
+}
+
+const referenceModuleSidebars = Object.fromEntries(
+  Object.values(reference)
+    .flatMap((section) => section.items)
+    .map((module) => [module.link, moduleSidebar(module)]),
+);
+
 export default defineConfig({
+  appearance: true,
   title: "Rigidity",
   description: "A framework for grid-based, turn-based puzzle games built on PixiJS and GSAP.",
   base: process.env.DOCS_BASE ?? "/",
@@ -28,6 +63,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
+    docFooter: { prev: false, next: false },
     nav: [
       { text: "Tutorial", link: "/tutorial/" },
       { text: "Advanced tour", link: "/advanced-tour/" },
@@ -108,12 +144,20 @@ export default defineConfig({
         },
       ],
       "/reference/": [
-        {
-          text: "API reference",
-          items: [{ text: "Overview", link: "/reference/" }],
-        },
-        ...referenceSections,
+        { text: "API reference", items: [{ text: "Overview", link: "/reference/" }] },
+        ...referenceSections.map((section) => ({
+          text: section.text,
+          items: section.items.map(({ text, link }) => ({ text, link })),
+        })),
       ],
+      ...Object.fromEntries(
+        Object.values(reference)
+          .flatMap((section) => section.items)
+          .flatMap((module) => [
+            [module.link, moduleSidebar(module)],
+            ...(module.pages ?? []).map((page) => [page.link, moduleSidebar(module, page.link)]),
+          ]),
+      ),
     },
     search: {
       provider: "local",

@@ -7,9 +7,12 @@ import type { Game } from "../pixi";
 import { play, type GameHandle, type GameHooks } from "../pixi";
 
 /**
- * Text parser and optional printer for levels in the workbench. `parse` turns
- * editor text into an initial game state; `stringify` is optional and is not
- * used by the default workbench UI.
+ * Converts between editor text and a game state.
+ *
+ * The workbench calls `parse` each time the user runs the level. Throw a
+ * readable error for invalid text; the editor displays that message. The
+ * optional `stringify` method is for surrounding tools—the built-in editor
+ * does not call it.
  */
 export interface LevelFormat<S extends GameState = GameState> {
   /** Parses level text into an initial game state. Throw an `Error` with a readable message to report validation failures; the workbench shows `Error.message` or `String(error)` in its status bar. */
@@ -19,8 +22,12 @@ export interface LevelFormat<S extends GameState = GameState> {
 }
 
 /**
- * Configuration for `mountWorkbench`. Pass an object literal to
- * `mountWorkbench`; it is not stored or reused after mounting.
+ * Configuration for one mounted workbench.
+ *
+ * Pass this object to `mountWorkbench`; the workbench uses its game and format
+ * while the editor is active, but does not retain the options object as a
+ * public handle. `initialText` is used only when there is no saved draft for
+ * `storageKey`.
  */
 export interface WorkbenchOptions<S extends GameState, A> {
   /** Complete game definition passed unchanged to embedded `play()`, including rules, presentation, and presentation lifecycle. */
@@ -41,7 +48,13 @@ export interface WorkbenchOptions<S extends GameState, A> {
   keyboard?: boolean;
 }
 
-/** Handle returned by `mountWorkbench`; not constructed directly. */
+/**
+ * Controls for a mounted workbench.
+ *
+ * Obtain this from `mountWorkbench` rather than constructing it. The host
+ * owns page layout and CSS; call `destroy` when the editor is no longer needed
+ * to release its game, editor, and DOM resources.
+ */
 export interface WorkbenchHandle {
   /** Semantic root element `.rigidity-workbench`; the host owns its styling and sizing. */
   readonly element: HTMLElement;
@@ -69,13 +82,17 @@ function shortcutLabel(win: Window | null): string {
 }
 
 /**
- * Mounts a CodeMirror level editor and embedded game player into
- * `options.container`. The root uses `.rigidity-workbench*` class names and
- * injects no CSS. Running parses the editor text, calls `play(game,
+ * Mounts a level editor beside an embedded game player.
+ *
+ * Appends the editor and player to `options.container` (or `document.body`).
+ * The workbench supplies DOM structure but no CSS; the host controls layout
+ * and styling through the `.rigidity-workbench*` classes.
+ *
+ * Running parses the editor text, calls `play(game,
  * initialState, { hooks, keyboard, container: playHost, resizeTo: playHost })`,
  * and uses internal hooks to set `Solved.` in the status bar on a solved step
- * and return to the editor when gameplay closes. The host owns all page layout
- * and styling. Throws outside a DOM environment.
+ * and return to the editor when gameplay closes. The function throws outside
+ * a DOM environment.
  *
  * @example
  * import { mountWorkbench } from "rigidity/editor";

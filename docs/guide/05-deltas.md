@@ -1,10 +1,10 @@
 # 5. Deltas in depth
 
-Deltas are the contract between rules and presentation. A session records state snapshots and wraps them in transitions, but the deltas are where a rule gets to say _what kind of effect_ happened and in what order. Keeping them explicit lets presentation decide how an effect looks without changing what the action meant.
+Deltas describe effects for the presentation. A rule changes its draft state and returns an ordered list of deltas. The session keeps that list on a step transition. For undo and reset, the session compares the before and after states to create deltas.
 
 ## What a delta is, and is not
 
-A delta is a plain object with a string tag:
+A delta is an object with a string `type` that names the effect:
 
 ```ts
 interface Delta {
@@ -20,7 +20,7 @@ It is not:
 - a rendering instruction tied to Pixi;
 - guaranteed to contain only fields the framework understands.
 
-It is an ordered, machine-readable description of an accepted action's effects. The animator walks the list; hooks can inspect it; custom code can ignore it.
+The animator uses the ordered deltas to build visual changes. Hooks can inspect them; other code can ignore them.
 
 Because deltas are separate from state mutation, a rule can:
 
@@ -29,7 +29,7 @@ Because deltas are separate from state mutation, a rule can:
 - emit no deltas at all for an accepted logic-only action;
 - choose different presentation for two actions that happen to reach the same state.
 
-That flexibility is the reason deltas are explicit. If all animation were derived from state diffs, two different actions with the same end state could not animate differently, and custom effects would have no place in rules without state fields that exist only for visuals.
+That flexibility is why deltas are explicit. If all animation were derived from state diffs, two different actions with the same end state could not animate differently, and custom effects would have no place in rules without state fields that exist only for visuals.
 
 ## Payload fields are unknown
 
@@ -67,7 +67,7 @@ function isBumpDelta(delta: Delta): delta is BumpDelta {
 
 ## Conventional delta types
 
-Rigidity's default animator and session understand these shapes:
+Rigidity's default animator and session understand these shapes.
 
 ### `transition`
 
@@ -75,13 +75,14 @@ Rigidity's default animator and session understand these shapes:
 { type: "transition", id: number, to: Record<string, unknown> }
 ```
 
-The entity's `id` is the target. `to` maps entity property names to target values:
+A `transition` delta targets the entity with the given `id` and asks presentation to move or change it toward the values in `to`:
 
-- `to.pos` is a cell position `{ x, y }`; the default animator moves the entity's runtime host to the top-left of `cellRect(projection, x, y)` using animator `timing.move`. Placement always goes through the projection.
-- Any other numeric key in `to` is looked up in the visual's `tween` bindings and tweened from the entity's before-state property (or `0` if absent) to the provided target. The binding's `map` function, if present, converts both endpoints. If the visual has no binding for that property, or the target is not numeric, the entry is ignored.
-- `isTransitionDelta` only verifies the surface shape; it does not ensure every key has a binding.
+- `to.pos` is a cell position `{ x, y }`. The default animator moves the entity's host to that cell's top-left pixel, calculated by `cellRect(projection, x, y)`, over the configured `move` duration.
+- Any other numeric key in `to` names an entity property. If the entity's visual declares a `tween` binding — a declaration that a numeric entity property drives a writable numeric display property on the visual — the default animator tweens that display property to the supplied target. Keys without a matching binding and non-numeric targets are ignored.
 
-`transition` is the conventional delta for movement and per-entity property animation. For a surviving entity whose position changed, emitting no delta and having no motion move its host leaves the host at its previous position; the runtime does not snap survivors at finalize. Registering a motion for `"transition"` replaces the built-in handling, so movement and property behavior for that delta then belong to our motion.
+A `transition` delta without `pos` is valid when only properties change. Bindings are declared as part of the visual definition; the presentation decides how a delta becomes motion.
+
+When a surviving entity changes position, emit a `transition` delta or register a motion that moves its host. The animator owns that movement; cleanup preserves the host's final position. Registering a motion for `"transition"` replaces the built-in handling, so the custom motion must implement any movement and property behavior the game needs.
 
 ### `spawn` and `despawn`
 
@@ -90,14 +91,9 @@ The entity's `id` is the target. `to` maps entity property names to target value
 { type: "despawn", id: number }
 ```
 
-`spawn` is emitted for entities absent from `before` and present in `after`; `despawn` is emitted for entities present in `before` and absent from `after`. For `step` transitions, rules decide when to emit them; the runtime reconciles new visuals and keeps removed visuals pending until cleanup regardless, while fade animations only happen when the matching delta is present. For undo/reset, the session always emits them based on the diff.
+The runtime creates a visual for an entity absent from `before` and destroys a removed entity's visual during cleanup regardless of deltas. The deltas specifically ask the default animator to fade the runtime-owned host: `spawn` fades the host alpha from `0` to `1` using timing `spawn`, and `despawn` fades it to `0` using timing `remove` before cleanup.
 
-The default animator:
-
-- fades the runtime entity **host** alpha from `0` to `1` on `spawn` using animator timing `spawn`/`ease`;
-- fades the host alpha to `0` on `despawn` using timing `remove`, then finalize destroys the host and its visual.
-
-The host alpha is runtime-owned and separate from the visual's own alpha and scale, so there is no `preserveAlpha` flag. A visual may manage its own alpha freely; the default spawn fade ends with the host at alpha `1`.
+For `step` transitions, rules decide when to emit these deltas. For undo and reset, the session always emits them based on the state diff. The host alpha is separate from the visual's own alpha and scale, so a visual may manage its own alpha freely; the default spawn fade ends with the host at alpha `1`.
 
 ### `update`
 
@@ -109,42 +105,34 @@ The host alpha is runtime-owned and separate from the visual's own alpha and sca
 }
 ```
 
-`update` records changed non-position entity fields. It is what undo/reset diffing produces for every changed property other than `id` and `pos`. It is also a reasonable conventional shape for rules to use when reporting state changes not covered by `transition`, though rules are free to invent a different tag.
+`update` records changed non-position entity fields. Undo and reset diffing produces it for every changed property other than `id` and `pos`. It is also a reasonable conventional shape for rules reporting state changes not covered by `transition`, though rules are free to invent a different tag.
 
-The default animator has no special declarative motion for `update` beyond the automatic binding pass described next: if a visual's `tween` declares a binding for a changed field whose before and after values are numeric, that binding tweens. Otherwise an `update` delta changes nothing by itself—the visual only changes if a registered motion, an explicit call to its optional `update` method, or a layer's `update` handles it. For example, a sprite spec whose `texture` function changes with state needs a motion that calls `visual.update(afterEntity, afterState)` to refresh its appearance; the runtime does not refresh visuals automatically during transitions.
-
-## Automatic binding tweening: any delta with an `id`
-
-Here is a rule that surprises many newcomers: the default animator runs a changed-binding pass for **every delta that has a numeric `id`**, not just `transition`, `update`, or `spawn`/`despawn`. That means:
-
-- If a custom delta `{ type: "flash", id: box.id }` names an entity, and the box's visual has a `tween` binding for a state property whose before/after numeric values changed in this transition, the default animator adds a GSAP tween for that binding automatically.
-- The delta's type does not have to be one the animator knows. Unknown tags are otherwise ignored, but their `id` still triggers the binding pass.
-- Deltas without a numeric `id` (for example a global `{ type: "shake-board", amount: 4 }`) do not trigger binding tweening.
-- The pass uses `transition.before` and `transition.after` to compare each declared binding key; a delta's own payload is not consulted for property values.
-
-This makes custom deltas convenient: a rule can emit a custom tag for a special effect and still get state-property tweening for free, or omit custom payload entirely if only the changed entity property matters. It also means a custom effect naming an entity can unintentionally animate any changed binding on that visual; keep it in mind when designing bindings.
-
-Each `(id, property)` pair is tweened at most once per transition. The first delta that triggers a binding for that pair determines the tween; later deltas for the same pair are ignored. Within a single `transition` delta, explicit `to` entries are processed before the automatic binding pass, so an explicit entry claims the pair first. This prevents duplicated tweens when a rule emits several effects for one entity.
+The default animator uses an `update` delta to tween changed numeric properties that have matching visual `tween` bindings. For another change, such as a texture swap, register a motion that calls `visual.update(afterEntity, afterState, transition)` or redraws the visual itself. A custom layer can instead read the full after-state in its `update` callback. The delta alone does not refresh a visual's non-numeric appearance.
 
 ## Ordering
 
-Deltas are processed strictly in array order. Ordering matters for:
+Deltas are processed strictly in array order, both by the default animator and by any custom animator that follows the contract. Order matters in three places:
 
-- **Motions on a shared timeline.** Built-in and custom tweens are added to one paused timeline in delta order; registered motions using GSAP position parameters (`"<"`, `">"`, `"-=0.05"`, numeric offsets) see the timeline state left by previous deltas.
-- **First-wins binding tweening.** As above, the first delta that claims `(id, property)` in the loop wins.
-- **Hooks and host inspection.** `transition.deltas` preserves order, so a hook or test can assert the sequence.
-- **Undo/reset determinism.** Derived diffs have a deterministic order (after entities for spawn/transition/update, then before-only for despawn), which can differ from the order a rule used for the original action.
+- **Presentation work.** A rule that emits `[player transition, box transition]` is describing an order. Built-in movement tweens start together at the timeline's start, but custom motions can use ordering to sequence effects or offset positions from earlier tweens.
+- **Automatic binding claims.** Within a transition, the first delta that claims a given `(id, property)` binding pair wins; later claims are ignored. An explicit `transition.to` key is processed before the automatic pass for that delta, so it claims the property first.
+- **Hooks, tests, and undo/reset determinism.** `transition.deltas` preserves order. Derived undo/reset diffs have a deterministic order (after entities for spawn/transition/update, then before-only entities for despawn), which can differ from the order the original rule used.
 
-A rule that emits `[player transition, box transition]` is describing an order. The default animator starts both at the timeline's start (it adds movement tweens with position `"<"`), so they move together; a custom animator or a custom motion with explicit timeline positions could sequence one after another. If a rule emits a custom `bump` before its `transition`, a motion that appends to the timeline without explicit positions may start relative to a different previous tween. Make ordering explicit in rules and timeline positions explicit in motions when timing is important.
+Keep ordering meaningful in rules and be explicit with timeline positions in motions when timing matters.
+
+## Special case: spawn/despawn and rule-emitted movement
+
+If rules add or remove an entity in a step, they often emit `spawn`/`despawn` themselves so the default animator fades the entity's host. The runtime creates and destroys visuals from the before and after states regardless. For a chain of boxes, emit a `transition` for every moved box; the default animator positions each host at its projected after-state cell. A custom transition motion must provide this movement itself. Emitting a `transition` for an entity that did not change position still targets its current projected position, and explicit numeric `to` keys still participate in binding tweening.
+
+Undo and reset derive deltas from state, so they do not reproduce custom effects the original rule emitted. They animate positions and properties that actually differ between before and after. If undo or reset should trigger a custom visual effect, a custom animator can inspect `transition.kind` and add it alongside the diff-driven tweens.
 
 ## Writing custom deltas well
 
 There is no registry of delta types; convention is local to the game. A few practices make custom deltas easier to maintain:
 
-1. **Give them stable, descriptive tags.** `bump`, `flash`, `open-gate`, `push-chain` are clearer than `effect1`.
-2. **Include `id` when the effect targets one entity**, both for entity-handle lookup and automatic binding tweening.
-3. **Keep payload minimal and typed in game code.** Add a game-local interface and guard as shown above rather than sprinkling casts.
-4. **Do not put functions, display objects, or state snapshots in deltas.** They may be inspected by hooks and tests and should stay plain data.
+1. **Give them stable, descriptive tags.** `bump`, `flash`, `open-gate`, and `push-chain` are clearer than `effect1`.
+2. **Include `id` when the effect targets one entity**, both for entity-handle lookup and for automatic binding tweening by the default animator.
+3. **Keep payload minimal and typed in game code.** Add a game-local interface and guard rather than sprinkling casts.
+4. **Do not put functions, display objects, or state snapshots in deltas.** Hooks and tests may inspect them, so they should stay plain data.
 5. **Document which deltas rules can emit** and which motions the presentation registers. A missing motion means the default animator ignores the tag apart from the automatic binding pass; that is acceptable for metadata deltas hooks consume.
 
 Examples of sensible custom deltas:
@@ -156,17 +144,11 @@ Examples of sensible custom deltas:
 { type: "message", text: "A gate opened somewhere." }
 ```
 
-The camera shake and message deltas have no entity `id` and can be handled by a registered motion, a custom animator, or a `transition` hook; the flash and bump name an entity and can be handled by registered motions.
-
-## Special case: spawn/despawn and rule-emitted movement
-
-If rules add or remove an entity in a step, they often emit `spawn`/`despawn` themselves so the default animator fades the entity's host. The runtime creates and destroys visuals from the before/after states regardless. A rule that moves a chain of boxes should emit a `transition` for each box in the desired order; if a box moves but no delta or motion moves its host, the host stays at its before position after finalize because the runtime does not snap survivors. Conversely, emitting a `transition` delta for an entity that did not change position tweens the host to the same projected position (effectively no visible motion), while any explicit numeric `to` keys still take part in binding tweening.
-
-Undo/reset derive deltas from state, so they will not reproduce custom effects the original rule emitted, and they animate positions and properties that actually differ between before and after. If a game needs undo/reset to trigger a custom visual effect, a custom animator can inspect `transition.kind` and add it alongside the default diff-driven tweens.
+The camera-shake and message deltas have no entity `id` and can be handled by a registered motion, a custom animator, or a `transition` hook. The flash and bump name an entity and can be handled by registered motions.
 
 ## Deltas in tests
 
-Because delta arrays are plain data and deterministic, assert on them directly. Useful assertions:
+Because delta arrays are plain data and deterministic, assert on them directly:
 
 ```ts
 expect(transition?.deltas.map((d) => d.type)).toEqual(["transition", "bump"]);
@@ -178,18 +160,18 @@ expect(transition?.deltas[0]).toMatchObject({
 expect(transition?.deltas[1]).toMatchObject({ type: "bump", id: playerId });
 ```
 
-When we add a delta to a rule, update the tests that pin the order and shape. Those tests are the contract with the animator; a change in delta order can change animation timing even when state results are identical. Test rejected actions leave no deltas because no transition is returned.
+When we add a delta to a rule, update the tests that pin its order and shape. Those tests are the contract with the animator; a change in delta order can change animation timing even when state results are identical. Test rejected actions leave no deltas because no transition is returned.
 
 ## Deltas in hooks
 
-Hooks receive the whole transition, including `deltas`. A `transition` hook can inspect tags without animating them, for example logging analytics, showing a host toast for a `message` delta, or updating a HUD based on custom payloads. Hooks run after animation and finalize, so they should not use deltas to drive per-frame display objects; use entity visuals, layers, and registered motions for that. The hook is a good place for host-side reactions that are not part of the board.
+Hooks receive the whole transition, including `deltas`. A `transition` hook can inspect tags without animating them, for example logging analytics, showing a host toast for a `message` delta, or updating a HUD from custom payloads. Hooks run after animation and cleanup, so they should not use deltas to drive per-frame display objects; entity visuals, layers, and registered motions own board animation. Hooks are for host-side reactions outside the board.
 
-## Common pitfalls
+## Things to watch for
 
 - **Assuming `to.pos` exists on every transition delta.** The conventional shape allows any property keys in `to`; movement is optional. Check for the `pos` object before using it in custom code.
 - **Relying on unknown payload fields without narrowing.** Treat all delta fields as `unknown`; write guards for our own types.
-- **Expecting `update` deltas to be the only way properties animate.** Automatic binding tweening triggers on any delta with an entity `id`, using before/after state.
-- **Emitting duplicate transitions for one entity in one action.** The first binding claim wins and timeline positions can stack; if we intend a multi-stage dance, use a custom delta/motion or sequence timeline positions consciously.
-- **Forgetting delta order matters to motions.** Even if state is unchanged after reordering deltas, animation can differ.
+- **Expecting `update` deltas to be the only way properties animate.** The default animator's binding pass triggers on any delta with an entity `id`, using before and after state.
+- **Emitting duplicate transitions for one entity in one action.** The first binding claim wins and timeline positions can stack; if we intend a multi-stage dance, use a custom delta or motion, or sequence timeline positions deliberately.
+- **Forgetting that delta order matters to motions.** Even when state is unchanged after reordering deltas, animation can differ.
 - **Relying on undo/reset to emit custom rule deltas.** They only emit state-diff deltas (`spawn`, `despawn`, `transition`, `update`); custom effects must be recreated from `transition.kind` or state if desired.
 - **Mutating a delta array after returning it.** Treat deltas as immutable values; the session stores the same array on the transition and hooks may read it.

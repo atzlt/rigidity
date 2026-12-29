@@ -6,7 +6,7 @@ import type { BoxEntity, PushState } from "./level";
 export function createBoxVisual(
   ctx: VisualContext<PushState>,
   initial: BoxEntity,
-): EntityVisual<PushState, Direction> {
+): EntityVisual<PushState, Direction, BoxEntity> {
   const root = new Graphics();
 
   root.tint = initial.glow ? 0xbad761 : 0xff9b5e;
